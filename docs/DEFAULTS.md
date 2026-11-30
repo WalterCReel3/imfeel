@@ -480,8 +480,15 @@ value can give it room. Behaviour (all of it is convention, keep):
   (the 16 px face's ascent minus the 14 px face's); `dc.curr_line_text_base_offset
   += lift` for this one button, then
   `dc.prev_line_text_base_offset = max(held, frame_padding.y - lift)` afterwards
-  (the *dock's* `frame_padding.y`, 6) so text after the button meets its label.
-  The flag only moves a button *down*.
+  so text after the button meets its label. **`frame_padding.y` there is the
+  *pushed* one, 4 px, not the dock's 6**: `_on_the_line` runs inside
+  `small_button`'s `try`, before `pop_style_var(2)` (`ui/widgets.py`: the
+  `finally` of `_on_the_line` is called from the `try` of `small_button`), so
+  `imgui.get_style().frame_padding.y` still reads `SMALL_BUTTON_PADDING[1]`.
+  Measured in imfeel's port: text after a `small_button` lands 3.02 px down =
+  4 - lift (an earlier version of this sentence said 6; corrected by task
+  `if-docs2`, which verified it against the source). The flag only moves a
+  button *down*.
 - `small_button_line()`: begins a text line a `small_button` will end:
   `down = max(0, SMALL_BUTTON_PADDING[1] - lift)` (`4 - lift`), sets
   `dc.curr_line_text_base_offset = max(current, down)`, returns `down`. "What
@@ -969,3 +976,28 @@ No pptmstr numeric defaults here beyond `repeat=False` and the guards in I5.
    as the origin of "variant D" and the 9x6/5 frame style), `ui/tool_block.py`,
    `ui/typeset/figure_host.py`, `diffs.py`, `find.py`, `syntax.py` beyond what
    `themes.py` imports of it. Values there are not in this file.
+
+---
+
+## 10. Status after implementation
+
+Added by task `if-docs2`; states what the code and the board results show, nothing more.
+The proposals in this file were implemented as follows (all in `src/imfeel/`, shown in the
+demo); where imfeel differs from this document, the code is right and this says how.
+
+| item here | what landed | difference from this text |
+|---|---|---|
+| I1 row keys (arrows, Page, Home/End, Shift) | `listview.list_view` | none; `j`/`k` not provided |
+| I2 four button roles, ems widths | `widgets.button/small_button/link/safe_button`, `BUTTON_WIDTH_*_EMS` | `button`/`small_button` now also push `Col_.text` = `palette.text` (found by the demo: an explicit light `palette=` drew dark-style text on a light fill) |
+| I3 scrollbar policy | `scroll.scroll_area` | size is `begin_child`'s px (0 fills), a layout extent, not a style value |
+| I4 selectable rows, 1.75 em, bar | `listview.list_view` | no outline on the focused row; hover/selected fills are the style's `header_hovered` / `header` |
+| I5 `escape_closes` | `shortcuts.escape_closes` | also takes the key for the rest of the frame (`set_key_owner`, lock this frame); `widgets.help_mark` still reads `is_key_pressed(Escape, False)` itself |
+| I6 keyboard scrolling | `scroll.scroll_area` | Scope.WINDOW: hovered wins over focused |
+| I7 drag-edge scroll | `scroll.edge_scroll` | the rule is imscribe's branch rule copied (120 + 10 x distance px/s, max 1500, dt clamp 0.1), vertical only; `list_view` turns off Dear ImGui's own faster box-select scroll by default |
+| I8 `notice` | `extras.notice` | LOUD fill is 2/12 (pptmstr's `faded` quantisation), not 0.18 |
+| I9 ems | all constants in ems | `em()` rounds with Python's `round` (banker's at .5), as pptmstr's `_px` |
+| section 3.4 scrollbar surfaces | `palette.scrollbar_surfaces` | `terminal_bg` dropped: dark is 0.09 / 0.55 (pptmstr 0.11 / 0.57) |
+| section 3.5 orbital fill-ins | `palette._orbital` | exactly the proposal; `effects` not carried |
+| section 5.9 `allow_tab_input` | `extras.multiline_input(allow_tab=True)` | adopted as a switch; still unverified against the operator's intent |
+| section 9 item 1 vendor the bold font | `src/imfeel/assets/fonts/Inconsolata-Bold.ttf` + `OFL.txt` | vendored |
+
