@@ -1,0 +1,86 @@
+# imfeel. Small on purpose: the targets a contributor needs and nothing else.
+#
+# Modelled on imscribe's Makefile (same venv guard, same target names, same
+# lint/typecheck/test split) without its imtypeset-library machinery: imfeel
+# only consumes imscribe and imtypeset as installed packages.
+
+.DEFAULT_GOAL := help
+.PHONY: help bootstrap test lint format format-file typecheck check demo shot clean
+
+VENV    ?= .venv
+PY      ?= $(VENV)/bin/python
+SRC     := src tests
+SHOT    ?= build/demo.png
+ARGS    ?=
+
+# The package is importable without an editable install (none is possible
+# offline): src/ goes on PYTHONPATH for every target. pytest also sets
+# `pythonpath = ["src"]`, so a bare `pytest` works too.
+export PYTHONPATH := $(CURDIR)/src$(if $(PYTHONPATH),:$(PYTHONPATH))
+
+help:              ## this list
+	@echo "imfeel targets:"
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
+	  | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
+	@echo
+	@echo "interpreter: $(PY)"
+
+# The offline recipe. This target does not run it for you: a venv is a
+# machine-specific object and the recipe reuses another project's site-packages.
+# Run the three commands by hand (or `make bootstrap RUN=1`).
+#
+#   1. python3 -m venv .venv
+#   2. echo <a site-packages that has imgui-bundle 1.92.900, imscribe, imtypeset, pytest, ruff,
+#      black and mypy> > .venv/lib/python3.11/site-packages/deps.pth
+#      (this tree used pptmstr's: /home/wreel/Source/pptmstr/.venv/lib/python3.11/site-packages)
+#   3. echo <this worktree>/src > .venv/lib/python3.11/site-packages/imfeel_src.pth
+#
+# With network, instead: `.venv/bin/pip install -e '.[dev]'`.
+bootstrap:         ## print the offline venv recipe (RUN=1 SITE=<site-packages> to do it)
+	@if [ -n "$(RUN)" ]; then \
+	  test -n "$(SITE)" || { echo "usage: make bootstrap RUN=1 SITE=/path/to/site-packages"; exit 2; }; \
+	  python3 -m venv $(VENV) && \
+	  sp=$$($(VENV)/bin/python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])') && \
+	  echo "$(SITE)" > "$$sp/deps.pth" && \
+	  echo "$(CURDIR)/src" > "$$sp/imfeel_src.pth" && \
+	  echo "venv ready: $(VENV)"; \
+	else \
+	  sed -n '/^# The offline recipe/,/^bootstrap:/p' $(firstword $(MAKEFILE_LIST)) | sed '$$d'; \
+	fi
+
+test:              ## pytest
+	$(PY) -m pytest -q
+
+lint:              ## ruff check + black --check
+	$(PY) -m ruff check $(SRC)
+	$(PY) -m black --check $(SRC)
+
+# Writes source files tree-wide: when several agents write at once, prefer format-file.
+format:            ## black, in place, across the whole tree
+	$(PY) -m black $(SRC)
+
+format-file:       ## black, in place, on FILE= only
+	@test -n "$(FILE)" || { echo 'usage: make format-file FILE=path/to/file.py'; exit 2; }
+	$(PY) -m black $(FILE)
+
+typecheck:         ## mypy over the package
+	$(PY) -m mypy src/imfeel
+
+check: lint typecheck test   ## everything the gate runs
+
+demo:              ## run the demo app (ARGS= passes through)
+	$(PY) -m imfeel.demo $(ARGS)
+
+# Where DISPLAY answers the window opens on it; otherwise under xvfb-run, which
+# starts a throwaway X server. SHOT= names the PNG.
+shot:              ## screenshot the demo to build/demo.png (SHOT=, ARGS=)
+	@mkdir -p $(dir $(SHOT))
+	@if [ -n "$$DISPLAY" ] && [ -z "$(XVFB)" ]; then \
+	  $(PY) -m imfeel.demo --screenshot $(SHOT) $(ARGS); \
+	else \
+	  xvfb-run -a -s "-screen 0 1600x1000x24" $(PY) -m imfeel.demo --screenshot $(SHOT) $(ARGS); \
+	fi
+
+clean:             ## remove caches and generated files
+	rm -rf .mypy_cache .ruff_cache .pytest_cache build dist
+	find . -name __pycache__ -type d -not -path './.venv/*' -prune -exec rm -rf {} +
