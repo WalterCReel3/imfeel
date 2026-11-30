@@ -5,7 +5,7 @@
 # only consumes imscribe and imtypeset as installed packages.
 
 .DEFAULT_GOAL := help
-.PHONY: help bootstrap test lint format format-file typecheck check demo shot clean
+.PHONY: help bootstrap test lint format format-file typecheck check demo shot shots clean
 
 VENV    ?= .venv
 PY      ?= $(VENV)/bin/python
@@ -71,15 +71,19 @@ check: lint typecheck test   ## everything the gate runs
 demo:              ## run the demo app (ARGS= passes through)
 	$(PY) -m imfeel.demo $(ARGS)
 
-# Where DISPLAY answers the window opens on it; otherwise under xvfb-run, which
-# starts a throwaway X server. SHOT= names the PNG.
-shot:              ## screenshot the demo to build/demo.png (SHOT=, ARGS=)
+# scripts/with_display.sh runs the command on the real display where one answers, and otherwise on
+# a private Xvfb (a user and mount namespace over TCP: `xvfb-run` hangs in a sandbox). The grab is
+# numpy-free (glReadPixels + a zlib PNG writer), so nothing needs installing. SHOT= names the PNG,
+# under the repository (the private server's /tmp shadows the caller's).
+shot:              ## screenshot the demo to build/demo.png (SHOT=, ARGS= e.g. "--window list")
 	@mkdir -p $(dir $(SHOT))
-	@if [ -n "$$DISPLAY" ] && [ -z "$(XVFB)" ]; then \
-	  $(PY) -m imfeel.demo --screenshot $(SHOT) $(ARGS); \
-	else \
-	  xvfb-run -a -s "-screen 0 1600x1000x24" $(PY) -m imfeel.demo --screenshot $(SHOT) $(ARGS); \
-	fi
+	scripts/with_display.sh $(PY) -m imfeel.demo --screenshot $(SHOT) $(ARGS)
+
+shots:             ## one screenshot per demo window into build/shots/
+	@mkdir -p build/shots
+	@for w in $$($(PY) -m imfeel.demo --list); do \
+	  scripts/with_display.sh $(PY) -m imfeel.demo --window $$w --screenshot build/shots/$$w.png $(ARGS) || exit $$?; \
+	done
 
 clean:             ## remove caches and generated files
 	rm -rf .mypy_cache .ruff_cache .pytest_cache build dist

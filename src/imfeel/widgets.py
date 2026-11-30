@@ -133,6 +133,22 @@ DEFAULTS: Mapping[str, float | tuple[float, float] | str] = MappingProxyType(
 # -- button, safe_button ----------------------------------------------------------------------
 
 
+_BUTTON_COLOURS = 4
+
+
+def _push_button_colours(p: Palette) -> None:
+    """
+    The fills a button is drawn in, and its label's ink: the palette's, so a button drawn with an
+    explicit `palette=` is readable in it (a light palette's fill under a dark style's text is
+    not). `_BUTTON_COLOURS` of them.
+    """
+    colours = button_colours(p)
+    imgui.push_style_color(imgui.Col_.button, to_imvec4(colours.rest))
+    imgui.push_style_color(imgui.Col_.button_hovered, to_imvec4(colours.hovered))
+    imgui.push_style_color(imgui.Col_.button_active, to_imvec4(colours.active))
+    imgui.push_style_color(imgui.Col_.text, to_imvec4(p.text))
+
+
 def button(label: str, *, width: float | None = None, palette: Palette | None = None) -> bool:
     """
     A regular button: `imgui.button` in the palette's tinted fills. True the frame it is clicked.
@@ -140,20 +156,18 @@ def button(label: str, *, width: float | None = None, palette: Palette | None = 
     Convention: the frame is the style's (28 px tall at 16: font + 2 x 6 padding, rounding
     5, set by `apply_style`); the fills are opaque and tinted toward `accent` by the
     palette's `button_tint`, so a button reads as one with no outline; hover and held are
-    each 0.16 further. `width` is in ems, or `None` for the label's own; the two named
-    widths (`BUTTON_WIDTH_PRIMARY_EMS`, `BUTTON_WIDTH_SECONDARY_EMS`) are what a form's
-    buttons use, primary first. Disable with `imgui.begin_disabled()`, as any button.
-    Everything pushed is popped before it returns.
+    each 0.16 further, and its label is the palette's `text`. `width` is in ems, or `None` for
+    the label's own; the two named widths (`BUTTON_WIDTH_PRIMARY_EMS`,
+    `BUTTON_WIDTH_SECONDARY_EMS`) are what a form's buttons use, primary first. Disable with
+    `imgui.begin_disabled()`, as any button. Everything pushed is popped before it returns.
     """
-    colours = button_colours(resolve_palette(palette))
-    imgui.push_style_color(imgui.Col_.button, to_imvec4(colours.rest))
-    imgui.push_style_color(imgui.Col_.button_hovered, to_imvec4(colours.hovered))
-    imgui.push_style_color(imgui.Col_.button_active, to_imvec4(colours.active))
+    p = resolve_palette(palette)
+    _push_button_colours(p)
     try:
         size = imgui.ImVec2(0.0 if width is None else em(width), 0.0)
         return bool(imgui.button(label, size))
     finally:
-        imgui.pop_style_color(3)
+        imgui.pop_style_color(_BUTTON_COLOURS)
 
 
 def safe_button(label: str, *, width: float | None = None, palette: Palette | None = None) -> bool:
@@ -196,18 +210,15 @@ def small_button(label: str, *, palette: Palette | None = None) -> bool:
     16. Its label sits on the baseline of the text it shares a line with. Fills as
     `button`. `begin_disabled` reaches it as any button. Everything pushed is popped.
     """
-    colours = button_colours(resolve_palette(palette))
     line_ascent = imgui.get_font_baked().ascent
     imgui.push_font(None, _small_text_px())
     imgui.push_style_var(imgui.StyleVar_.frame_padding, _small_padding())
     imgui.push_style_var(imgui.StyleVar_.frame_rounding, em(SMALL_BUTTON_ROUNDING_EMS))
-    imgui.push_style_color(imgui.Col_.button, to_imvec4(colours.rest))
-    imgui.push_style_color(imgui.Col_.button_hovered, to_imvec4(colours.hovered))
-    imgui.push_style_color(imgui.Col_.button_active, to_imvec4(colours.active))
+    _push_button_colours(resolve_palette(palette))
     try:
         return _on_the_line(label, line_ascent)
     finally:
-        imgui.pop_style_color(3)
+        imgui.pop_style_color(_BUTTON_COLOURS)
         imgui.pop_style_var(2)
         imgui.pop_font()
 

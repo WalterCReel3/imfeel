@@ -10,6 +10,21 @@ Theme and palette: `Palette`, `THEMES`, `apply_style`, `use_palette`,
 
 from __future__ import annotations
 
+from .extras import (
+    CTRL_ENTER_SUBMITS,
+    Help,
+    Notice,
+    Revert,
+    Tone,
+    begin_context_menu,
+    ellipsis,
+    flat_line,
+    hint_colour,
+    multiline_input,
+    notice,
+    path_tail,
+    wants_send,
+)
 from .fonts import (
     BASE_FONT_PX,
     DEFAULT_RENDERING,
@@ -28,6 +43,7 @@ from .fonts import (
     role_pitch,
     role_px,
 )
+from .listview import Selection, list_view
 from .palette import (
     COLOUR_ROLES,
     DEFAULT_PALETTE,
@@ -51,6 +67,8 @@ from .palette import (
     well_colours,
     with_alpha,
 )
+from .scroll import ScrollArea, edge_scroll, follow_tail, scroll_area, wheels_here
+from .shortcuts import Scope, copy_shortcut, escape_closes, shortcut
 from .theme import (
     METRICS,
     StyleMetrics,
@@ -60,10 +78,54 @@ from .theme import (
     style_colours,
     use_palette,
 )
+from .widgets import (
+    button,
+    dialog_style,
+    help_mark,
+    link,
+    safe_button,
+    section,
+    small_button,
+    small_button_line,
+    small_button_width,
+)
 
 __version__ = "0.1.0"
 
 __all__ = [
+    "CTRL_ENTER_SUBMITS",
+    "Help",
+    "Notice",
+    "Revert",
+    "Tone",
+    "begin_context_menu",
+    "ellipsis",
+    "flat_line",
+    "hint_colour",
+    "multiline_input",
+    "notice",
+    "path_tail",
+    "wants_send",
+    "Selection",
+    "list_view",
+    "ScrollArea",
+    "edge_scroll",
+    "follow_tail",
+    "scroll_area",
+    "wheels_here",
+    "Scope",
+    "copy_shortcut",
+    "escape_closes",
+    "shortcut",
+    "button",
+    "dialog_style",
+    "help_mark",
+    "link",
+    "safe_button",
+    "section",
+    "small_button",
+    "small_button_line",
+    "small_button_width",
     "BASE_FONT_PX",
     "COLOUR_ROLES",
     "DEFAULT_PALETTE",

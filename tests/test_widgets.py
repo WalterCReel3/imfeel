@@ -120,6 +120,20 @@ def test_button_is_filled_from_the_palette_given_or_in_force(ui: Sim) -> None:
     assert fill(PPTMSTR) in got["explicit wins"]
 
 
+def test_a_button_label_is_in_the_palettes_text_ink(ui: Sim) -> None:
+    """An explicit light palette on a dark style must not draw dark-theme text on a light fill."""
+    got: dict[str, set[int]] = {}
+
+    def body() -> None:
+        got["button"] = colours_drawn(lambda: w.button("Go", palette=PPTMSTR_LIGHT))
+        got["small"] = colours_drawn(lambda: w.small_button("Go", palette=PPTMSTR_LIGHT))
+
+    ui.frame(body)
+    ink = to_u32(PPTMSTR_LIGHT.text)
+    assert ink in got["button"] and ink in got["small"]
+    assert to_u32(PPTMSTR.text) not in got["button"]
+
+
 def test_a_widget_pops_everything_it_pushed(ui: Sim) -> None:
     before = vec(imgui.get_style().color_(imgui.Col_.button))
     sizes: list[Any] = []
