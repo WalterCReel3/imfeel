@@ -145,9 +145,11 @@ def test_buttons_come_from_button_tint() -> None:
 
 def test_apply_style_is_idempotent_and_can_target_another_style(sim: Sim) -> None:
     apply_style(PPTMSTR)
-    before = imgui.get_style().color_(imgui.Col_.button)
+    before = [v2(imgui.get_style().color_(slot)) for slot, _ in style_colours(PPTMSTR)]
+    first = [(imgui.get_style().color_(slot).w) for slot, _ in style_colours(PPTMSTR)]
     apply_style(PPTMSTR)
-    assert imgui.get_style().color_(imgui.Col_.button) == before
+    assert [v2(imgui.get_style().color_(slot)) for slot, _ in style_colours(PPTMSTR)] == before
+    assert [imgui.get_style().color_(slot).w for slot, _ in style_colours(PPTMSTR)] == first
     other = imgui.Style()
     apply_style(PPTMSTR_LIGHT, style=other)
     assert hex_of_vec(other.color_(imgui.Col_.window_bg)) == "F4F5F8"
