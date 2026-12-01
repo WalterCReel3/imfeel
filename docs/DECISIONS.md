@@ -127,3 +127,60 @@ Stated once so they are not buried; none blocks landing the branch.
 ## What was not verified, in one place
 
 Nothing in this tree has been drawn on a real display: every screenshot is Xvfb under llvmpipe, and interaction was exercised through the library tests' simulated input, not by driving the demo window with a pointer. Not verified: HiDPI and the DPI factor's effect on `small_button`'s text; the built wheel including the vendored assets; behaviour with the host's keyboard navigation ON (Dear ImGui's own row and scroll keys would double with imfeel's); `TypesetStreamView` with `follow_tail`; the imscribe branch as finally committed; ImGui multi-select inside a table; the `allow_tab_input` default; `help_mark`'s close button click (the Escape path was tested).
+
+---
+
+## Review round (tasks `fix-review1`, `fix-review2`, `fix-review3`, and later findings on `demo-app`, `extras`)
+
+*Appended by task `docs-round2` from the board results and from reading the code at commit `99c1b6a`. Commits: `b99964d` (fix-review1), `c22bd50` (fix-review2), `99c1b6a` (fix-review3). Each fix was written test-first by its builder, who reports that the test failed before and passed after, except where noted. Nothing here was run again by the author of this entry. Entries below overturn the earlier ones named in them: **the "Components" entry that says `help_mark` does not call `escape_closes()`, the "list_view" entry that calls the `include_item_by_index` call belt-and-braces, and the "Follow-ups" line in `docs/FOR-COORDINATOR.md` are superseded.***
+
+### help_mark closes through `escape_closes()` (`b99964d`)
+
+Reviewer finding, confirmed by a failing test. `help_mark` read Escape itself and never took the key, so in a modal dialog that calls `escape_closes()` after the help mark, one Escape closed the help and the dialog together. It now closes its popup through `escape_closes()` (imported from `.shortcuts`, which does not import `widgets`, so no cycle); the Close button still closes directly. Reason: I5, one Escape closes one layer. Test: a modal with a help mark, `escape_closes()` called after it; one Escape closes the help only, a second closes the dialog. **Caveat from the builder:** the final assertion checks that the popup stack is empty, not that the dialog's own `escape_closes` fired, because in the headless harness Dear ImGui's native nav-cancel handling appears to close a popup on Escape before app code sees the key (observed by printing per-frame key state, not investigated further). So "one layer" rests partly on that native behaviour as well as on the key lock. *Verified headless only.*
+
+### Single-select lists ignore Shift (`b99964d`)
+
+`list_view(single=True)` passed Shift through to the keyed move, so Shift+Down/Up/Home/End grew a range in a list that is meant to hold one row. The keyed move now passes `extend and not single`. Reason: the must-not-break of the task, a single-select list never holds more than one row. Test: Shift held with Down, Up, End and Home leaves exactly one row selected.
+
+### Keys write Dear ImGui's range source through an internal struct (`c22bd50`)
+
+Reviewer finding, confirmed. Click row 1, Down three times (row 4), Shift+click row 6 selected 1..6 where 4..6 is expected: Dear ImGui's range source (`MultiSelectState.range_src_item`) follows only the mouse. After `begin_multi_select`, when the keys moved the selection this frame, `list_view` writes `selection.anchor` into `imgui.get_current_context().current_multi_select.storage.range_src_item` and uses that anchor for `clipper.include_item_by_index`. This **supersedes** the earlier note that the include call is belt-and-braces: the anchor is now the keys' anchor, which the clipper would not otherwise know about. **Upgrade risk:** `get_current_context().current_multi_select.storage` is an internal Dear ImGui structure reached through the binding, not a public API. The pin `imgui-bundle==1.92.900` is what makes this safe to ship; a version bump must re-run `test_a_shift_click_after_arrow_keys_ranges_from_where_the_keys_left_the_row`. The task named other routes (the storage / `set_next_item_selection_user_data` route, or reconciling in `_moved_by_range`); the builder's result does not say why they were not taken. **Not tested** (builder): Ctrl+click or box-select after keys, and a clipped anchor far from the viewport after arrow keys.
+
+### An emptied list drops its selection (`c22bd50`)
+
+`list_view` returned early when `count <= 0`, before pruning, so a selection survived the list becoming empty and `changed` stayed False. It now prunes, reports the change, and clears anchor and cursor before that early return. **Side effect, chosen:** a `Selection` set while the list is empty is dropped too, because rows at or past `count` are forgotten (the same rule as when a list shrinks). The builder tried a test for the opposite and removed it.
+
+### `follow_tail` leaves the tail at the scrollbar (`c22bd50`)
+
+Reviewer finding, confirmed: dragging the thumb or clicking the track did not end following, and the area pinned the foot over it on release. **Choice: fix, because it was cheap.** In `scroll._service`, with `follow_tail` on, if the area's vertical scrollbar is Dear ImGui's active item (`get_active_id() == get_window_scrollbar_id(window, Axis.y)`) and the scroll is more than `FOOT_TOLERANCE_PX` off the foot, following ends; while the bar is held the area does not call `set_scroll_here_y`. pptmstr's `follow_tail` has the same defect (a faithful port had reproduced it); the standalone `follow_tail()` function is **unchanged** and still has it. **Limitation, stated by the builder and not fixed: dragging the thumb back to the foot resumes following only if the content is not growing that frame; while a log is growing the user must press End** (or wheel to the foot). Not tested: wheel and bar held together, a horizontal bar, a `follow_tail` area inside a `list_view`. The module docstring of `scroll.py` states the scrollbar rule; **it does not state the re-follow limitation**, so this entry is its only record.
+
+### Nested `scroll_area`: an area with nothing to scroll does not take keys (`c22bd50`)
+
+Reviewer finding, confirmed: a short area nested in a long one took Up/Down/PageDown while hovered and did nothing with them (first claim wins the route), so neither scrolled. `_service` now passes `hovered = wheels_here() and scroll_max_y > 0` to the key routes, so an area with no scroll range does not claim keys by hover and the area around it gets them. A lone short area still does nothing, as before. **Not tested:** the short area keyboard-**focused** rather than hovered (whether the long area then yields is not known).
+
+### Links in the demo are inked because the view has a handler (`99c1b6a`)
+
+The demo's long document said a link is inked by the palette, but `Demo.draw_document` built its `TypesetView` without a link handler and links drew plain. Read in imscribe's source by the builder: `TypesetView._link_color` is 0 (plain) unless `on_link` is set (or `style_links`). The demo now passes an `on_link` that records the target in `AppState.followed` and opens nothing; the scroll and rendering pages print "link followed". Screenshot confirmed by the builder. `docs/DEFAULTS.md` 6.7 carries an "As built" note: **a link is inked only because the view is given a handler, and imscribe does not link a bare URL** (pptmstr patches a private parser for that; imfeel does not). `math` and `mermaid` fences are set as code, since imfeel gives imscribe no formula reader or figure renderer; the demo's sample says so.
+
+### Demo coverage now requires a label on screen (`99c1b6a`)
+
+The previous test only compared declarations against what the same `shows()` calls had recorded, so a name could be declared and never printed. Now the `Col_` mapping (every slot `style_colours` gives, swatch and hex), the 26-row imscribe palette map (read off the real imscribe `Palette` built by `fonts.imscribe_palette`), `SIZE_STEPS` and `TEXT_SCALES` are printed, and `RENDERING_SAMPLE` has fenced code with and without a language, a bare URL, a `math` fence and a `mermaid` fence. `relative_luminance`, `mix`, `opaque8` and `shortcuts.KeyChord` are **not defaults** and moved to `NOT_A_DEFAULT` with reasons rather than being shown. `test_a_page_draws_everything_it_declares` additionally requires every declared name to appear (member name, case and underscore insensitive) in the text that page emitted through the labelled helpers. **Known weakness (the builder's):** a name matched by text is not proof of pixels; the modal's `begin_dialog_body`, `dialog_body_room` and `escape_closes` are recorded though the modal draws only when opened, and the labelled and computed live lines cover the names, not the modal's pixels.
+
+### `scripts/with_display.sh` no longer makes a temp dir (`99c1b6a`)
+
+The script made `HOME_DIR=$(mktemp -d ...)` with an EXIT trap and then `exec`ed `unshare`; `exec` replaces the shell, so the trap never ran, the directory was never used, and an empty directory was left in the host's `/tmp` on each run. The lines are removed (a grep found nothing else using `HOME_DIR`); a test asserts the script has no `mktemp`/`HOME_DIR`. The working-tree edit was made by `fix-review3`'s builder, not by `fix-review1`'s, which saw it uncommitted and left it alone.
+
+### Button label ink follows the palette (`399831f`, recorded in "Components" above)
+
+Restated here because it edited a finished task's file: `button` and `small_button` push `Col_.text = palette.text` with the three fills (four pushes, same helper), found by the demo's Theme page; test `test_a_button_label_is_in_the_palettes_text_ink`. Reported to the lead as a concern when made.
+
+### Departures in `extras` (`e034cfb`), restated for the record
+
+- **LOUD fill alpha is 2/12, not 0.18.** pptmstr's `faded()` quantises to twelfths, so 2/12 is what it has always drawn (DEFAULTS 3.4 and 5.6); the bar is 0.1875 em (3 px at 16, I9). (`extras` task result; the 0.18 it replaces is the figure the task text carried.)
+- **`Revert`'s Escape check does not repeat** (`is_key_pressed(escape, repeat=False)`, I5); pptmstr used the default repeat. It matters only on the deactivation frame.
+- **`multiline_input` width is the room left** (`content_region_avail.x`), not 0: a bare 0 gave ImGui's 65% item width (found by a failing test), whereas pptmstr's composer fills to the right edge.
+- Not drawn in any real window: the LOUD band and bar, `ellipsis` against the real Inconsolata face (tests use ImGui's default font), DPI behaviour, a `begin_context_menu` over a scrolling child that has its own popup, and a click on a `help_mark` inside a `notice` (only its layout is tested).
+
+### Still open, restated (see "Open decisions for the operator" above and in `docs/FOR-COORDINATOR.md`)
+
+`allow_tab_input` default (`multiline_input` takes it as a switch, default tab allowed; unverified against what the operator wants) and `list_view`'s `native_edge_scroll=False` (a taste call). Both were open before this round and remain open. Added by this round: **8. `scroll_area(follow_tail=True)` cannot re-follow by dragging the thumb to the foot while content is growing**; accept (the user presses End), or ask for a fix; and **9. The range-source write uses an internal Dear ImGui structure**; accept under the exact pin, or drop Shift+click-after-keys parity.

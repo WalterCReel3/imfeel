@@ -2,7 +2,7 @@
 
 What imfeel needs from, and offers to, the other repositories. **Nothing here was changed in imscribe, imtypeset, pptmstr or orbital**; each is a request or a finding. Statements are from code that was read or run in this tree; the basis is given where it is not. See `docs/DECISIONS.md` for imfeel's own decisions and `docs/DEFAULTS.md` for the inventory the library implements.
 
-Branch: `feat/foundation-and-demo` (commits `b5cee4f` skeleton, `fb73631` defaults, `1e0f28f` theme, `09f3df7` widgets, `e034cfb` extras, `82754b4` scroll, `094e7cd` list, `399831f` demo). Not pushed; there is no remote.
+Branch: `feat/foundation-and-demo` (commits `b5cee4f` skeleton, `fb73631` defaults, `1e0f28f` theme, `09f3df7` widgets, `e034cfb` extras, `82754b4` scroll, `094e7cd` list, `399831f` demo, `007c42f` docs, `b99964d`, `c22bd50` and `99c1b6a` review fixes). Not pushed; there is no remote.
 
 ## imscribe
 
@@ -46,4 +46,18 @@ Differences pptmstr would see on adoption, all stated in DECISIONS: dark's scrol
 
 ## Follow-ups inside imfeel (not for another repository)
 
-Listed so they are not mistaken for done: `widgets.help_mark` still reads Escape itself rather than calling `escape_closes()`; `scroll_area` has no window-padding parameter and no horizontal drag-edge; `Selection` is index-based (no stable ids across insert and delete); `list_view` has no row activation (double-click or Enter); `scale` in `apply_style` multiplies metrics but not fonts; the wheel packaging of `assets/` is untried.
+Listed so they are not mistaken for done: `scroll_area` has no window-padding parameter and no horizontal drag-edge; `Selection` is index-based (no stable ids across insert and delete); `list_view` has no row activation (double-click or Enter); `scale` in `apply_style` multiplies metrics but not fonts; the wheel packaging of `assets/` is untried; the standalone `follow_tail()` function still lets the scrollbar fight it (only `scroll_area(follow_tail=True)` was fixed). (`help_mark` now closes through `escape_closes()`, commit `b99964d`; this file earlier listed it as a follow-up.)
+
+## Open decisions for the operator
+
+None blocks landing the branch; each has a default already in the code, named here. Detail and reasons are in `docs/DECISIONS.md` ("Open decisions for the operator" and "Review round"). Nothing here has been put to the operator on the board; this is the list.
+
+1. **`multiline_input`'s `allow_tab_input` default.** Built as a switch, default Tab allowed (`allow_tab=True`); pptmstr's composer sets it and its other callers omit it. Unverified against what the operator wants (DEFAULTS 9.4). Choose: tab allowed, or tab moves focus.
+2. **`list_view(native_edge_scroll=False)`.** A box-select carried past the edge scrolls by imfeel's one rule (consistency with a document's drag-select, I7) and not at Dear ImGui's faster native speed (about 36 px/frame at 60 px out against 12 for imfeel's, measured headless). A taste call; `native_edge_scroll=True` restores native.
+3. **`follow_tail` re-follow while content grows.** After the user drags the thumb off the foot, dragging back to the foot does not resume following if content is arriving that frame; the user presses End. Accept, or ask for a fix.
+4. **Range-source write through an internal Dear ImGui struct.** `list_view` keeps Shift+click correct after arrow keys by writing `current_multi_select.storage.range_src_item`. Safe only under `imgui-bundle==1.92.900`; accept that pin, or drop the parity.
+5. **`syntax_*` roles** exist but nothing reads them (imfeel ships no lexer): keep or drop.
+6. **Dark scrollbar alphas** are 0.09 / 0.55, pptmstr's 0.11 / 0.57, because `terminal_bg` is not an imfeel role: add the role for parity, or accept.
+7. **orbital**: its fill-in roles are a proposal; its metrics (7 x 4 padding, 12 px scrollbar) are not applied, so adoption needs a metrics parameter.
+8. **Row height 1.75 em and the selected-row look** are a proposal, implemented.
+9. **Vendored Inconsolata Bold** (OFL, licence beside it) versus a proportional bold in code.
