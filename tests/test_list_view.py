@@ -431,6 +431,21 @@ def test_shift_extends_from_the_anchor_and_back(ui: Sim) -> None:
     assert rig.picked == [1]  # a plain key collapses to the cursor's neighbour
 
 
+def test_single_select_ignores_shift_with_the_keys(ui: Sim) -> None:
+    rig = Rig(count=50, single=True)
+    start(ui, rig, row=3)
+    shift(ui, rig)
+    press(ui, rig, imgui.Key.down_arrow)
+    press(ui, rig, imgui.Key.down_arrow)
+    assert rig.picked == [5]  # it moved, and it did not extend
+    press(ui, rig, imgui.Key.up_arrow)
+    assert rig.picked == [4]
+    press(ui, rig, imgui.Key.end)
+    assert rig.picked == [49]
+    press(ui, rig, imgui.Key.home)
+    assert rig.picked == [0]
+
+
 def test_shift_end_selects_down_to_the_last_row(ui: Sim) -> None:
     rig = Rig(count=30)
     start(ui, rig, row=2)

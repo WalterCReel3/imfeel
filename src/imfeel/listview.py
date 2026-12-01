@@ -324,7 +324,7 @@ def list_view(
             moved = _keyed_row(wheels_here(), cursor, count, page)
             if moved is not None:
                 row_to, extend = moved
-                _move(selection, row_to, extend)
+                _move(selection, row_to, extend and not single)
                 want_row = row_to
                 changed = True
 

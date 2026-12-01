@@ -20,6 +20,7 @@ from imfeel import (
 from imfeel import widgets as w
 from imfeel.fonts import em
 from imfeel.palette import PPTMSTR, PPTMSTR_LIGHT
+from imfeel.shortcuts import escape_closes
 
 NAV = imgui.ConfigFlags_.nav_enable_keyboard.value
 CLICK = (20.0, 20.0)  # inside the first item of the host window (window padding 8 at 16 px)
@@ -572,6 +573,39 @@ def test_help_mark_opens_on_a_press_of_the_mark_and_escape_closes_it(ui: Sim) ->
     ui.frames(2, help_body)
     assert ui.frame(help_body) is False
     assert ui.frame(lambda: w.help_showing()) is False
+
+
+def test_one_escape_closes_the_help_and_not_the_dialog_under_it(ui: Sim) -> None:
+    """The dialog asks `escape_closes` after its help_mark, as the demo's does."""
+    state: dict[str, Any] = {"open": True, "dialog_closed": 0}
+
+    def body() -> None:
+        state["help"] = False  # not drawn at all once the dialog is gone
+        if state["open"]:
+            imgui.open_popup("dialog")
+            state["open"] = False
+        if imgui.begin_popup_modal("dialog", None, imgui.WindowFlags_.always_auto_resize)[0]:
+            imgui.text("Gate")
+            if state.pop("open_help", False):
+                imgui.open_popup("What the gate does###help:gate")
+            state["help"] = w.help_mark("gate", "What the gate does", ["First paragraph."])
+            if escape_closes():
+                state["dialog_closed"] += 1
+            imgui.end_popup()
+
+    ui.frames(3, body)
+    state["open_help"] = True
+    ui.frames(3, body)
+    assert state["help"] is True
+    ui.tap(imgui.Key.escape, body)
+    ui.frames(3, body)
+    assert state["help"] is False  # the help closed ...
+    assert state["dialog_closed"] == 0  # ... and the same press left the dialog open
+    assert ui.frame(lambda: imgui.is_popup_open("dialog")) is True
+    ui.tap(imgui.Key.escape, body)
+    ui.frames(3, body)
+    stack = imgui.get_current_context().open_popup_stack
+    assert stack.size() == 0  # the next press closes it (escape_closes, or Dear ImGui's own)
 
 
 def test_help_mark_in_a_modal_is_centred_and_a_fixed_width(ui: Sim) -> None:

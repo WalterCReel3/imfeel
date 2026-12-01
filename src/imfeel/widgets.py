@@ -40,6 +40,7 @@ from .palette import (
     to_u32,
     well_colours,
 )
+from .shortcuts import escape_closes
 from .theme import resolve_palette
 
 # -- constants, in ems ---------------------------------------------------------------------
@@ -594,8 +595,10 @@ def help_mark(
         imgui.end_child()
         dialog_group()
         closed = button("close", width=BUTTON_WIDTH_SECONDARY_EMS, palette=p)
-        if closed or imgui.is_key_pressed(imgui.Key.escape, False):
+        if closed:
             imgui.close_current_popup()
+        else:
+            escape_closes()  # one Escape, one layer: the dialog under this asks after
         imgui.end_popup()
     return True
 
