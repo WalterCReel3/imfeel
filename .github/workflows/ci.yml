@@ -1,0 +1,128 @@
+# imfeel's gate, on GitHub's runners: `make check` (ruff, black --check, mypy --strict, pytest),
+# and a build of the wheel and the sdist.
+# Modelled on imscribe's .github/workflows/ci.yml (read 2026-11-30), much smaller: imfeel has
+# no native library of its own and no sidecar.
+#
+# HOW CI GETS imscribe AND imtypeset. Not from a checkout of either, and not from a sibling
+# directory: they are DEPENDENCIES. `pip install -e '.[dev]'` reads pyproject.toml, which says
+# `imscribe>=0.2.0` and `imgui-bundle==1.92.900`; pip takes imscribe from PyPI, and imscribe's
+# own metadata pulls imtypeset (`imtypeset==0.4.3.192900`, with a platform marker) and the rest.
+# That is the same thing a user's `pip install imfeel` does, so CI tests what is installed and
+# not a hand-assembled tree. The cost, the same as imscribe's: an index that does not hold those
+# versions stops every job at the install step, and nothing here works around it. imscribe's
+# notes say 0.2.0 is on PyPI (2026-10-14); that was NOT CHECKED here (no network).
+#
+# PYTHON. `check` runs once for each CPython imscribe's dependency has wheels for, 3.11 to 3.14
+# (fail-fast off: one red version does not hide the others). Only 3.11 has been run by a person
+# (on Linux); the other legs are the first run, and pyproject.toml's classifiers name 3.11 only
+# until they are green.
+#
+# WRITTEN WITHOUT BEING RUN ON GITHUB (2026-11-30). The tests are headless (tests/harness.py has
+# no window and no backend), so no display is started; the system libraries are what importing
+# imgui-bundle's extension needs (the list release.yml also installs).
+#
+# EVERY ACTION IS NAMED BY A COMMIT, as in release.yml (the same ones; imscribe's own ci.yml names
+# major versions, imfeel's holds itself to the stricter rule because the file is copied from a
+# release workflow that does).
+
+name: CI
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "ci-${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: true
+
+env:
+  LIBGL_ALWAYS_SOFTWARE: "1"
+  GALLIUM_DRIVER: llvmpipe
+  PYTEST_ADDOPTS: "-rs"
+
+jobs:
+  check:
+    name: "make check, CPython ${{ matrix.python }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python:
+          - "3.11"
+          - "3.12"
+          - "3.13"
+          - "3.14"
+    steps:
+      - name: "Check out imfeel"
+        # v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: "Python from the matrix"
+        # v7.0.0
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: "${{ matrix.python }}"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: "System libraries (what imgui-bundle's extension loads)"
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            make git \
+            libgl1 libglx0 libglx-mesa0 libgl1-mesa-dri \
+            libx11-6 libxext6 libxcb1 libxrandr2 libxinerama1 libxcursor1 libxi6 libxrender1
+
+      - name: "The venv, with imscribe and imtypeset from the index (what make check runs in)"
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -e '.[dev]'
+          .venv/bin/python -m pip check
+          .venv/bin/python -m pip list | grep -i -E '^(imfeel|imscribe|imtypeset|imgui-bundle) '
+
+      - name: "The venv is the matrix's Python"
+        env:
+          WANT: "${{ matrix.python }}"
+        run: |
+          .venv/bin/python -P -c 'import os, sys; got = "%d.%d" % sys.version_info[:2]; sys.exit(0 if got == os.environ["WANT"] else "venv is %s, matrix asked %s" % (got, os.environ["WANT"]))'
+
+      - name: "make check"
+        run: make check
+
+  dist:
+    name: "make dist (the wheel and the sdist build and are what pyproject.toml says)"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: "Check out imfeel"
+        # v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: "Python 3.11"
+        # v7.0.0
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: "3.11"
+
+      - name: "The tools that build and check"
+        run: python -m pip install "build>=1.2" "hatchling>=1.27" "twine>=6.0"
+
+      - name: "Build HEAD twice and compare, then twine check"
+        run: |
+          python -P scripts/make_dist.py --out dist --rev HEAD
+          mkdir upload
+          cp dist/*.whl dist/*.tar.gz upload/
+          python -m twine check --strict upload/*
