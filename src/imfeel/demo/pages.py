@@ -144,6 +144,8 @@ PAGES: tuple[Page, ...] = (
             "scroll_area",
             "ScrollArea",
             "scroll_area_keys",
+            "scroll_window",
+            "SCROLL_WINDOW_FLAGS",
             "edge_scroll",
             "follow_tail",
             "wheels_here",

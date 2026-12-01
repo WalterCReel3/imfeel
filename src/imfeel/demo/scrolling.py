@@ -10,7 +10,7 @@ from .. import listview, scroll, shortcuts, widgets
 from ..fonts import em
 from ..palette import scrollbar_alphas, to_imvec4
 from .docs import long_document
-from .state import Demo
+from .state import AppState, Demo
 
 
 @dataclass
@@ -43,6 +43,17 @@ class ShortcutsState:
     popup_escapes: list[str] = field(default_factory=list)
     open_outer: bool = False
     open_inner: bool = False
+
+
+def remember_window_scroll(app: AppState, page: str, area: scroll.ScrollArea) -> None:
+    """What `scroll_window()` answered for `page`'s window this frame, for the page to print."""
+    app.pages[f"{page}#window"] = area
+
+
+def window_scroll(app: AppState, page: str) -> scroll.ScrollArea | None:
+    """The previous frame's answer of `scroll_window()` for `page`'s window, or None."""
+    found = app.pages.get(f"{page}#window")
+    return found if isinstance(found, scroll.ScrollArea) else None
 
 
 def scroll_page(d: Demo) -> None:
@@ -116,6 +127,28 @@ def scroll_page(d: Demo) -> None:
         "PAGE_OVERLAP_LINES",
     )
     d.constants("scroll", ("FOOT_TOLERANCE_PX", "PAGE_OVERLAP_LINES"))
+
+    d.heading("scroll_window")
+    d.convention(
+        "the same keys, drag-edge scrolling and follow_tail for a whole window: this one, and "
+        "every window of this demo, calls scroll_window() once at the end of its body (a function, "
+        "not a context manager: a docked pane's begin and end belong to hello_imgui). Hover this "
+        "window, or focus it, and Up/Down/PageUp/PageDown/Home/End scroll it, except over the long "
+        "document above, which keeps its own keys while it can scroll. The always-shown vertical "
+        "bar is a window flag read at begin: SCROLL_WINDOW_FLAGS."
+    )
+    window = window_scroll(d.app, d.page)
+    if window is not None:
+        d.line(
+            f"this window: scroll_y {imgui.get_scroll_y():g} / {imgui.get_scroll_max_y():g}   "
+            f"scrolled_by: {window.scrolled_by}   following: {window.following}   "
+            f"at_foot: {window.at_foot}"
+        )
+    d.line(
+        f"scroll.SCROLL_WINDOW_FLAGS = {scroll.SCROLL_WINDOW_FLAGS} "
+        f"(WindowFlags.always_vertical_scrollbar), passed as DockableWindow.imgui_window_flags"
+    )
+    d.shows("scroll", "scroll_window", "SCROLL_WINDOW_FLAGS")
 
     d.heading("the rule behind drag-edge scrolling")
     d.convention(

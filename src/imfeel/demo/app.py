@@ -26,8 +26,10 @@ from imgui_bundle import hello_imgui, imgui
 
 from .. import fonts
 from ..palette import DEFAULT_THEME, THEMES, to_imvec4
+from ..scroll import SCROLL_WINDOW_FLAGS, scroll_window
 from ..theme import apply_style, use_palette
 from .pages import PAGES, Page
+from .scrolling import remember_window_scroll
 from .state import AppState, Demo
 
 DEFAULT_SIZE = (1400, 1000)
@@ -72,9 +74,20 @@ def grab(path: Path) -> None:
 
 
 def draw_page(app: AppState, page: Page) -> None:
-    """One window's content, with the demo's palette set as the one in force."""
+    """
+    One window's content, with the demo's palette set as the one in force, then `scroll_window()`.
+
+    **The one place every page window gets its keys.** A page is a plain dockable window that Dear
+    ImGui does not scroll from the keyboard (keyboard navigation is off on purpose), so Up/Down,
+    PageUp/PageDown and Home/End, drag past the edge, all come from `scroll_window()`, called once
+    at the end of the body (after a nested `scroll_area`, which keeps its keys while the pointer
+    is over it and it can scroll). `build_runner` passes `SCROLL_WINDOW_FLAGS` for the always-
+    shown bar. A page does not call it itself: `tests/test_demo.py` fails if a window is drawn
+    without it.
+    """
     with use_palette(app.palette):
         page.draw(Demo(app, page.key))
+        remember_window_scroll(app, page.key, scroll_window())
 
 
 def build_runner(
@@ -121,6 +134,7 @@ def build_runner(
         win.gui_function = _caller(app, page)
         win.can_be_closed = False
         win.include_in_view_menu = False
+        win.imgui_window_flags = SCROLL_WINDOW_FLAGS  # the vertical bar is always there
         win.is_visible = window is None or page.key == window
         windows.append(win)
     runner.docking_params.dockable_windows = windows

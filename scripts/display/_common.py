@@ -150,9 +150,7 @@ def drive(
     Each pane is told to record its window rectangle (`record`) so a script can aim the pointer.
     `flags` are the panes' `imgui_window_flags`; `fonts` loads imfeel's UI and imscribe faces.
     """
-    from imfeel import apply_style
     from imfeel.fonts import load_fonts
-    from imfeel.palette import PPTMSTR
 
     d = Driver()
     runner = hello_imgui.RunnerParams()
@@ -192,21 +190,42 @@ def drive(
 
         runner.callbacks.load_additional_fonts = load
 
+    return play(runner, d, script, style=True)
+
+
+def play(
+    runner: hello_imgui.RunnerParams, d: Driver, script: Script, *, style: bool = False
+) -> int:
+    """
+    Run `runner` with `script` playing into it; the exit status `drive` returns. For a runner
+    that is not built by `drive` (the demo's own `build_runner`): its `pre_new_frame` still runs
+    first. `style` applies imfeel's default style on the first frame (`drive` wants it; the demo
+    applies its own).
+    """
+    from imfeel import apply_style
+    from imfeel.palette import PPTMSTR
+
     steps = script(d)
     wait = [0]
     done = [False]
+    inherited = runner.callbacks.pre_new_frame
+
+    def finish() -> None:
+        done[0] = True
+        hello_imgui.get_runner_params().app_shall_exit = True
 
     def pre_frame() -> None:
+        if inherited is not None:
+            inherited()
         d.frame += 1
-        if d.frame == 1:
+        if d.frame == 1 and style:
             apply_style(PPTMSTR)
         if done[0]:
             return
         if d.frame > MAX_FRAMES:
             d.failures.append("the script did not finish")
             print("FAIL the script did not finish in time", flush=True)
-            done[0] = True
-            hello_imgui.get_runner_params().app_shall_exit = True
+            finish()
             return
         if wait[0] > 0:
             wait[0] -= 1
@@ -214,13 +233,11 @@ def drive(
         try:
             wait[0] = max(0, next(steps) - 1)
         except StopIteration:
-            done[0] = True
-            hello_imgui.get_runner_params().app_shall_exit = True
+            finish()
         except Exception:  # a check script's own bug is a failure, with its traceback
             traceback.print_exc()
             d.failures.append("the script raised")
-            done[0] = True
-            hello_imgui.get_runner_params().app_shall_exit = True
+            finish()
 
     runner.callbacks.pre_new_frame = pre_frame
     hello_imgui.run(runner)

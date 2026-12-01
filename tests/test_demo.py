@@ -288,6 +288,116 @@ def test_one_window_mode_shows_only_that_window_in_the_main_dock() -> None:
     assert not runner.docking_params.docking_splits
 
 
+def _draw_windows_like_the_runner(
+    sim: Sim, state: AppState, runner: object, monkeypatch: pytest.MonkeyPatch
+) -> dict[str, int]:
+    """
+    Draw every visible dockable window as hello_imgui would (`begin` with its flags, its
+    `gui_function`, `end`), and count how many times each one's own window was serviced by the
+    scroll machinery (`scroll._service`, which `scroll_window` and `scroll_area` both run).
+
+    A nested `scroll_area` is a child window with another name, so only a service of the page's
+    own window counts: a page window drawn without `scroll_window` scores 0.
+    """
+    from imgui_bundle import hello_imgui
+
+    serviced: dict[str, int] = {}
+    original = scroll._service
+
+    def spy(area: scroll.ScrollArea, **kw: object) -> None:
+        name = imgui.internal.get_current_window().name
+        serviced[name] = serviced.get(name, 0) + 1
+        original(area, **kw)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(scroll, "_service", spy)
+    assert isinstance(runner, hello_imgui.RunnerParams)
+    windows = [w for w in runner.docking_params.dockable_windows if w.is_visible]
+    assert windows
+
+    def frame() -> None:
+        for n, win in enumerate(windows):
+            imgui.set_next_window_pos(imgui.ImVec2(10.0 + 20.0 * n, 10.0 + 20.0 * n))
+            imgui.set_next_window_size(imgui.ImVec2(600.0, 400.0))
+            imgui.begin(win.label, None, win.imgui_window_flags)
+            win.gui_function()
+            imgui.end()
+
+    sim.frames(3, frame, window=False)
+    serviced.clear()
+    sim.frame(frame, window=False)
+    return serviced
+
+
+def test_every_docked_page_window_is_drawn_with_scroll_window(
+    sim: Sim, app: AppState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The operator's report: the panes did not scroll from the arrow and Page keys."""
+    runner = build_runner(app)
+    counts = _draw_windows_like_the_runner(sim, app, runner, monkeypatch)
+    for page in PAGES:
+        assert counts.get(page.title) == 1, f"{page.title!r} is drawn without scroll_window()"
+
+
+@pytest.mark.parametrize("key", [p.key for p in PAGES])
+def test_a_page_shown_alone_is_drawn_with_scroll_window(
+    sim: Sim, app: AppState, monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
+    """`--window KEY` builds the same window; its keys must work there too."""
+    runner = build_runner(app, window=key)
+    counts = _draw_windows_like_the_runner(sim, app, runner, monkeypatch)
+    assert counts.get(PAGES_BY_KEY[key].title) == 1
+
+
+def test_a_window_drawn_without_scroll_window_is_caught(
+    sim: Sim, app: AppState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The test above is not vacuous: with the call taken out of `draw_page`, a page scores 0."""
+
+    def bare(app_: AppState, page: object) -> None:
+        with use_palette(app_.palette):
+            page.draw(Demo(app_, page.key))  # type: ignore[attr-defined]
+
+    monkeypatch.setattr(demo_app, "draw_page", bare)
+    runner = build_runner(app, window="buttons")
+    counts = _draw_windows_like_the_runner(sim, app, runner, monkeypatch)
+    assert counts.get(PAGES_BY_KEY["buttons"].title) is None
+
+
+def test_the_page_windows_carry_the_scroll_window_flags() -> None:
+    from imfeel.scroll import SCROLL_WINDOW_FLAGS
+
+    for window in (None, "list"):
+        runner = build_runner(AppState(), window=window)
+        for win in runner.docking_params.dockable_windows:
+            assert win.imgui_window_flags & SCROLL_WINDOW_FLAGS == SCROLL_WINDOW_FLAGS
+
+
+def test_the_arrow_and_page_keys_scroll_a_page_window(
+    sim: Sim, app: AppState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Through the demo's own `draw_page`: the pointer over a page window, PageDown moves it."""
+    page = PAGES_BY_KEY["theme"]
+    scrolled: list[float] = []
+
+    def body() -> None:
+        imgui.set_next_window_pos(imgui.ImVec2(0.0, 0.0))
+        imgui.set_next_window_size(imgui.ImVec2(500.0, 300.0))
+        imgui.begin(page.title, None, scroll.SCROLL_WINDOW_FLAGS)
+        demo_app.draw_page(app, page)
+        scrolled.append(float(imgui.get_scroll_y()))
+        imgui.end()
+
+    sim.frames(3, body, window=False)
+    sim.mouse_move(3.0, 150.0)  # in the window's own margin, over no nested area
+    sim.frames(4, body, window=False)
+    sim.key(imgui.Key.page_down, True)
+    sim.frames(3, body, window=False)
+    sim.key(imgui.Key.page_down, False)
+    sim.frames(3, body, window=False)
+    assert scrolled[-1] > 100.0
+    assert not sim.io.config_flags & imgui.ConfigFlags_.nav_enable_keyboard.value
+
+
 def test_list_prints_the_window_names(capsys: pytest.CaptureFixture[str]) -> None:
     assert demo_app.main(["--list"]) == 0
     assert capsys.readouterr().out.split() == [p.key for p in PAGES]
