@@ -420,6 +420,91 @@ def well_colours(palette: Palette) -> WellColours:
     )
 
 
+FRAME_FLOOR = 1.12
+"""What a field or combo frame at rest reads at against the window and the pane it stands on."""
+
+SELECTED_FLOOR = 1.25
+"""What a selected row (or combo item) fills at against the popup and the pane it is on."""
+
+HOVERED_FLOOR = 1.4
+"""What a hovered row (or combo item), and a held one, fills at against the same grounds."""
+
+APART_FLOOR = 1.25
+"""What a selected row and a hovered one read at against each other."""
+
+TEXT_FLOOR = 4.5
+"""What text reads at on a row's fill in every state, and a combo's frame."""
+
+BAR_FLOOR = 3.0
+"""What the selected row's edge bar (`focus`) reads at against the popup (WCAG's 3:1 non-text)."""
+
+BAR_ON_FILL_FLOOR = 2.5
+"""And against the selected fill it is drawn on, which has been stepped toward `text` for the
+floors above: plain's focus (amber) cannot reach 3 there and keep the fill off the hover."""
+
+HEADER_STEPS = 1000
+
+
+@dataclass(frozen=True, slots=True)
+class HeaderColours:
+    """
+    ImGui's `header`, `header_hovered`, `header_active`: a selected row or combo item, one
+    under the pointer, one held. `hovered` and `active` are translucent (over the surface),
+    `selected` is opaque.
+    """
+
+    selected: RGBA
+    hovered: RGBA
+    active: RGBA
+
+
+def composite(over: RGBA, ground: RGBA) -> RGBA:
+    """What `over`, at its own alpha, shows as on an opaque `ground`: `mix(ground, over, alpha)`."""
+    return mix(ground, over, over[3])
+
+
+def header_surfaces(palette: Palette) -> tuple[RGBA, ...]:
+    """What a row stands on: a popup's fill (a combo's list, a menu) and a pane's (`list_view`)."""
+    return (palette.panel_alt, palette.panel)
+
+
+@lru_cache(maxsize=128)
+def _header_colours(
+    selection: RGBA, text: RGBA, accent: RGBA, focus: RGBA, grounds: tuple[RGBA, ...]
+) -> HeaderColours:
+    hovered = with_alpha(accent, 0.28)
+    active = with_alpha(focus, 0.35)
+
+    def reads(fill: RGBA) -> bool:
+        return all(
+            contrast_ratio(fill, ground) >= SELECTED_FLOOR
+            and contrast_ratio(fill, composite(hovered, ground)) >= APART_FLOOR
+            and contrast_ratio(text, fill) >= TEXT_FLOOR
+            and contrast_ratio(focus, fill) >= BAR_ON_FILL_FLOOR
+            for ground in grounds
+        )
+
+    for step in range(HEADER_STEPS + 1):
+        tried = selection if step == 0 else opaque8(mix(selection, text, step / HEADER_STEPS))
+        if reads(tried):
+            return HeaderColours(tried, hovered, active)
+    return HeaderColours(text, hovered, active)
+
+
+def header_colours(palette: Palette) -> HeaderColours:
+    """
+    A row's fill in each state. `hovered` is `accent` at 0.28 and `active` `focus` at 0.35
+    (pptmstr's `header_hovered` and `header_active`). `selected` is the palette's `selection`
+    itself where it is `SELECTED_FLOOR` off the surfaces (`header_surfaces`) and
+    `APART_FLOOR` off the hovered fill, and the least step of it toward `text` that is
+    otherwise. pptmstr's dark, high contrast and cyberpunk need no step; its light
+    `selection` (1.12 on a popup) and plain's (1.01 against the hover) do.
+    """
+    return _header_colours(
+        palette.selection, palette.text, palette.accent, palette.focus, header_surfaces(palette)
+    )
+
+
 # -- the themes ---------------------------------------------------------------------------
 
 # pptmstr's `DARK` (theme.py), the default. Agent-state, pressure and terminal roles
@@ -548,8 +633,11 @@ def _orbital(
     The eleven roles orbital has are taken as they are. The rest orbital has no
     word for, and are filled in here by a rule (a *proposal* of docs/DEFAULTS.md
     3.5, not a value from orbital's source): `well = panel`, `dock_well =
-    panel_alt`, `selection = mix(panel, focus, 0.28)` (orbital's own `header` is
-    `focus` at 0.28), `hint = dialog_hint = text_dim`, `text_strong = text`,
+    panel_alt` stepped toward `text` until a field reads at `FRAME_FLOOR` on `bg` and
+    `panel` (docs/DECISIONS.md; orbital's own input is `panel_alt`, 1.05:1 on a cyberpunk
+    pane), `selection = mix(panel, focus, 0.28)` (orbital's own `header` is
+    `focus` at 0.28; `header_colours` steps it where it does not read),
+    `hint = dialog_hint = text_dim`, `text_strong = text`,
     `danger = warn` (orbital: amber is "warnings, staleness... and errors"),
     `ok = accent`, diffs from those, syntax from the three accents,
     `button_tint = 0.10` (orbital's resting button). orbital's map colours are
@@ -563,7 +651,7 @@ def _orbital(
         panel=panel,
         panel_alt=panel_alt,
         well=panel,
-        dock_well=panel_alt,
+        dock_well=_toward_text(panel_alt, text, (bg, panel), FRAME_FLOOR),
         border=border,
         selection=mix(panel, focus, 0.28),
         text=text,
@@ -658,11 +746,16 @@ def role_names() -> tuple[str, ...]:
 
 
 __all__ = [
+    "APART_FLOOR",
+    "BAR_FLOOR",
+    "BAR_ON_FILL_FLOOR",
     "BUTTON_STEP",
     "COLOUR_ROLES",
     "CYBERPUNK",
     "DEFAULT_PALETTE",
     "DEFAULT_THEME",
+    "FRAME_FLOOR",
+    "HOVERED_FLOOR",
     "LINK_FLOOR",
     "LINK_RISE",
     "PLAIN",
@@ -672,16 +765,22 @@ __all__ = [
     "RGBA",
     "SCROLLBAR_GRAB_FLOOR",
     "SCROLLBAR_TRACK_FLOOR",
+    "SELECTED_FLOOR",
+    "TEXT_FLOOR",
     "THEMES",
     "WELL_ACTIVE",
     "WELL_HOVERED",
     "ButtonColours",
+    "HeaderColours",
     "LinkInks",
     "Palette",
     "WellColours",
     "button_colours",
+    "composite",
     "contrast_ratio",
     "get_theme",
+    "header_colours",
+    "header_surfaces",
     "hex_of",
     "link_inks",
     "mix",

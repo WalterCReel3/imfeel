@@ -239,7 +239,11 @@ def test_orbital_values_are_exact_and_the_gaps_follow_the_stated_rule() -> None:
     # the proposal of docs/DEFAULTS.md 3.5
     for p in (CYBERPUNK, PLAIN):
         assert p.well == p.panel
-        assert p.dock_well == p.panel_alt
+        # panel_alt stepped toward text until a field reads at FRAME_FLOOR on bg and panel
+        # (it was panel_alt itself: 1.05:1 on a cyberpunk pane; docs/DECISIONS.md, round two)
+        assert p.dock_well != p.panel_alt
+        assert contrast_ratio(p.dock_well, p.bg) >= palette_module.FRAME_FLOOR
+        assert contrast_ratio(p.dock_well, p.panel) >= palette_module.FRAME_FLOOR
         assert p.selection == mix(p.panel, p.focus, 0.28)
         assert p.hint == p.dialog_hint == p.text_dim
         assert p.text_strong == p.text

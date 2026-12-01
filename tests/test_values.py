@@ -557,6 +557,7 @@ def test_a_closed_combo_ignores_arrows_with_nav_off(ui: Sim) -> None:
 
 def test_the_public_names() -> None:
     assert sorted(n for n in V.__all__ if n.islower()) == [
+        "combo",
         "drag_float",
         "drag_int",
         "key_step",

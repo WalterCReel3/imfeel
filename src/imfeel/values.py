@@ -36,14 +36,20 @@ module-level.
 
 Combo and checkbox (measured, `tests/test_values.py`): a checkbox has no axis, and Space on a
 hovered one does nothing with navigation off, which is the policy and stays. A combo's closed
-box takes no arrow keys with navigation off; `r2-combo`'s wrapper uses `key_step("y")`.
+box takes no arrow keys with navigation off; `combo` here adds them through `key_step("y")`.
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Literal
 
 from imgui_bundle import imgui
+
+from .fonts import em
+from .listview import ROW_EDGE_BAR_EMS
+from .palette import Palette, to_u32
+from .theme import METRICS, resolve_palette
 
 Axis = Literal["x", "y"]
 """`"x"`: Left lowers and Right raises. `"y"`: Down lowers and Up raises."""
@@ -106,6 +112,11 @@ def _routed(chord: int, owner: int) -> bool:
     an active text input keeps its keys (and `want_text_input` is asked as well).
     """
     return bool(imgui.internal.shortcut(chord, _REPEAT | _GLOBAL | _OVER_FOCUSED, owner))
+
+
+def _arm(ident: int) -> None:
+    """Make the control with this ImGui ID the last one clicked in this window tree."""
+    _state().set_int(_slot(_LAST_CLICKED), _s32(ident))
 
 
 def key_step(axis: Axis = "x", *, wheel: bool = False) -> float:
@@ -321,11 +332,79 @@ def vslider_int(
     return bool(changed), int(v)
 
 
+def combo(
+    label: str,
+    current: int,
+    items: Sequence[str],
+    flags: int = 0,
+    *,
+    wheel: bool = False,
+    palette: Palette | None = None,
+) -> tuple[bool, int]:
+    """
+    `imgui.combo` with imfeel's conventions. `(changed, index)`.
+
+    - **Colours** are `apply_style`'s, audited in every theme (`theme.combo_contrasts`,
+      `scripts/combo_audit.py`): the selected item is `header` and the one under the pointer
+      `header_hovered`, which differ from each other and from the popup by measured contrast.
+    - **A selected item reads like a selected `list_view` row**: the same fill and the same
+      3 px `focus` bar at its leading edge, which survives the pointer being over it (Dear
+      ImGui draws a hovered selected item as hovered only, so the fill alone would vanish).
+    - **The popup is outlined** with the palette's `border` (1 px), in every theme: it is
+      the one popup that opens over a pane its own colour, and a popup's fill is within 1.05
+      to 1.26 of a pane's.
+    - **Up/Down change the item** while the combo is hovered or was the last control clicked
+      (clicking to open it counts, and so does choosing an item), Up to the previous item and
+      Down to the next, Shift ten at a time; never wrapping. Same routing and rules as
+      the sliders (`key_step`), and navigation stays off. Nothing happens while it is open.
+    - `changed` is True only for a different item (a click on the one in force is not a
+      change, pptmstr's settings dialog's convention), unlike `imgui.combo`.
+    """
+    p = resolve_palette(palette)
+    ident = int(imgui.get_id(label))
+    count = len(items)
+    preview = items[current] if 0 <= current < count else ""
+    store = imgui.get_state_storage()
+    imgui.push_style_var(imgui.StyleVar_.popup_border_size, METRICS.outline_size)
+    opened = bool(imgui.begin_combo(label, preview, flags))
+    imgui.pop_style_var()
+    if not opened:
+        store.set_bool(ident, False)
+        steps = key_step("y", wheel=wheel)
+        if not steps or not count:
+            return False, current
+        delta = -int(round(steps)) if abs(steps) >= 0.5 else (-1 if steps > 0 else 1)
+        moved = min(max(current + delta, 0), count - 1)
+        return moved != current, moved
+    if not store.get_bool(ident, False):
+        _arm(ident)  # opening it is clicking it: the keys are its afterwards
+    store.set_bool(ident, True)
+    chosen = current
+    focus = to_u32(p.focus)
+    bar = em(ROW_EDGE_BAR_EMS)
+    draw = imgui.get_window_draw_list()
+    for index, item in enumerate(items):
+        imgui.push_id(index)
+        selected = index == current
+        clicked, _ = imgui.selectable(item, selected)
+        if selected:
+            low, high = imgui.get_item_rect_min(), imgui.get_item_rect_max()
+            draw.add_rect_filled(low, imgui.ImVec2(low.x + bar, high.y), focus)
+            imgui.set_item_default_focus()
+        if clicked:
+            chosen = index
+            _arm(ident)
+        imgui.pop_id()
+    imgui.end_combo()
+    return chosen != current, chosen
+
+
 __all__ = [
     "COARSE",
     "FINE",
     "SLIDER_STEPS",
     "Axis",
+    "combo",
     "drag_float",
     "drag_int",
     "key_step",

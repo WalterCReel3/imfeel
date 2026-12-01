@@ -35,10 +35,21 @@ from imgui_bundle import imgui
 
 from .fonts import BASE_FONT_PX
 from .palette import (
+    APART_FLOOR,
+    BAR_FLOOR,
+    BAR_ON_FILL_FLOOR,
     DEFAULT_PALETTE,
+    FRAME_FLOOR,
+    HOVERED_FLOOR,
     RGBA,
+    SELECTED_FLOOR,
+    TEXT_FLOOR,
     Palette,
     button_colours,
+    composite,
+    contrast_ratio,
+    header_colours,
+    header_surfaces,
     link_inks,
     mix,
     scrollbar_alphas,
@@ -101,6 +112,7 @@ def style_colours(palette: Palette) -> tuple[tuple[imgui.Col_, RGBA], ...]:
     p = palette
     track, grab = scrollbar_alphas(p)
     buttons = button_colours(p)
+    header = header_colours(p)
     return (
         (c.text, p.text),
         (c.text_disabled, p.text_dim),
@@ -128,9 +140,9 @@ def style_colours(palette: Palette) -> tuple[tuple[imgui.Col_, RGBA], ...]:
         (c.button, buttons.rest),
         (c.button_hovered, buttons.hovered),
         (c.button_active, buttons.active),
-        (c.header, p.selection),
-        (c.header_hovered, with_alpha(p.accent, 0.28)),
-        (c.header_active, with_alpha(p.focus, 0.35)),
+        (c.header, header.selected),
+        (c.header_hovered, header.hovered),
+        (c.header_active, header.active),
         (c.separator, p.border),
         (c.separator_hovered, p.accent),
         (c.separator_active, p.focus),
@@ -201,6 +213,126 @@ def apply_style(palette: Palette, *, scale: float = 1.0, style: imgui.Style | No
         target.set_color_(slot, to_imvec4(colour))
 
 
+# -- the combo audit --------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Contrast:
+    """One measured pair of the combo audit: `ratio` against `floor` (None: reported only)."""
+
+    name: str
+    ratio: float
+    floor: float | None
+
+    @property
+    def ok(self) -> bool:
+        return self.floor is None or self.ratio >= self.floor
+
+
+def combo_contrasts(palette: Palette) -> tuple[Contrast, ...]:
+    """
+    Every colour pair of a combo, measured from what `style_colours` sets, as Dear ImGui draws
+    it (a translucent fill composited on the surface behind it): the closed frame at rest and
+    hovered, the arrow button, the popup, and a selected, hovered and held item.
+
+    `floor` is the least the pair may read at (the `*_FLOOR` constants of `imfeel.palette`);
+    `None` marks a pair reported for the audit and not held to a floor, with the reason in
+    the name. "Worst" is over the surfaces a combo stands on: `bg` and `panel` for the
+    frame, `header_surfaces` (the popup's fill and a pane's) for the items.
+    """
+    colours = {slot.name: colour for slot, colour in style_colours(palette)}
+
+    def fill(name: str, ground: RGBA) -> RGBA:
+        return composite(colours[name], ground)
+
+    frame_grounds = (palette.bg, palette.panel)
+    item_grounds = header_surfaces(palette)
+    frame = colours["frame_bg"]
+    popup = colours["popup_bg"]
+    arrow = colours["button"]
+
+    def worst(pairs: list[float]) -> float:
+        return min(pairs)
+
+    out: list[Contrast] = []
+
+    def add(name: str, ratio: float, floor: float | None) -> None:
+        out.append(Contrast(name, ratio, floor))
+
+    add("frame rest / window", contrast_ratio(frame, palette.bg), FRAME_FLOOR)
+    add("frame rest / pane", contrast_ratio(frame, palette.panel), FRAME_FLOOR)
+    add(
+        "frame hovered / worst surface",
+        worst([contrast_ratio(fill("frame_bg_hovered", g), g) for g in frame_grounds]),
+        1.25,
+    )
+    add(
+        "frame hovered / frame rest (not floored: its hue differs)",
+        worst([contrast_ratio(fill("frame_bg_hovered", g), frame) for g in frame_grounds]),
+        None,
+    )
+    add("arrow button / frame", contrast_ratio(arrow, frame), 1.1)
+    add("text / arrow button", contrast_ratio(palette.text, arrow), TEXT_FLOOR)
+    add("text / frame", contrast_ratio(palette.text, frame), TEXT_FLOOR)
+    add(
+        "text / frame hovered",
+        worst([contrast_ratio(palette.text, fill("frame_bg_hovered", g)) for g in frame_grounds]),
+        TEXT_FLOOR,
+    )
+    add("popup / window (the combo outlines its popup)", contrast_ratio(popup, palette.bg), None)
+    add("popup / pane (the combo outlines its popup)", contrast_ratio(popup, palette.panel), None)
+    add("popup border / popup", contrast_ratio(palette.border, popup), 1.3)
+    selected = colours["header"]
+    add(
+        "selected item / worst surface",
+        worst([contrast_ratio(selected, g) for g in item_grounds]),
+        SELECTED_FLOOR,
+    )
+    add(
+        "hovered item / worst surface",
+        worst([contrast_ratio(fill("header_hovered", g), g) for g in item_grounds]),
+        HOVERED_FLOOR,
+    )
+    add(
+        "held item / worst surface",
+        worst([contrast_ratio(fill("header_active", g), g) for g in item_grounds]),
+        HOVERED_FLOOR,
+    )
+    add(
+        "selected item / hovered item",
+        worst([contrast_ratio(selected, fill("header_hovered", g)) for g in item_grounds]),
+        APART_FLOOR,
+    )
+    add(
+        "held item / hovered item (not floored: its hue differs)",
+        worst(
+            [
+                contrast_ratio(fill("header_active", g), fill("header_hovered", g))
+                for g in item_grounds
+            ]
+        ),
+        None,
+    )
+    add("text / selected item", contrast_ratio(palette.text, selected), TEXT_FLOOR)
+    add(
+        "text / hovered item",
+        worst([contrast_ratio(palette.text, fill("header_hovered", g)) for g in item_grounds]),
+        TEXT_FLOOR,
+    )
+    add(
+        "text / held item",
+        worst([contrast_ratio(palette.text, fill("header_active", g)) for g in item_grounds]),
+        TEXT_FLOOR,
+    )
+    add("edge bar (focus) / popup", contrast_ratio(palette.focus, popup), BAR_FLOOR)
+    add(
+        "edge bar (focus) / selected item",
+        contrast_ratio(palette.focus, selected),
+        BAR_ON_FILL_FLOOR,
+    )
+    return tuple(out)
+
+
 # -- the palette in force ---------------------------------------------------------------
 
 _PALETTE: ContextVar[Palette] = ContextVar("imfeel_palette", default=DEFAULT_PALETTE)
@@ -237,9 +369,11 @@ def use_palette(palette: Palette) -> Iterator[Palette]:
 
 __all__ = [
     "METRICS",
+    "Contrast",
     "MODAL_DIM",
     "StyleMetrics",
     "apply_style",
+    "combo_contrasts",
     "current_palette",
     "mix",
     "resolve_palette",
