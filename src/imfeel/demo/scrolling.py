@@ -89,7 +89,7 @@ def scroll_page(d: Demo) -> None:
         d.draw_document("long", long_document())
     if d.app.followed:
         d.line(f"link followed (the demo opens nothing): {d.app.followed}")
-    d.line(
+    d.text(
         f"scroll_y {area.scroll_y:g} / {area.scroll_max_y:g}   scrolled_by: {area.scrolled_by}   "
         f"at_foot: {area.at_foot}"
     )
@@ -109,8 +109,8 @@ def scroll_page(d: Demo) -> None:
     ) as log:
         for line in s.lines:
             imgui.text(line)
-    d.line(f"following: {log.following}   scrolled_by: {log.scrolled_by}   lines: {len(s.lines)}")
-    d.line(
+    d.text(f"following: {log.following}   scrolled_by: {log.scrolled_by}   lines: {len(s.lines)}")
+    d.text(
         f"ScrollArea (what `as area` holds): visible {log.visible}, following {log.following}; "
         f"scroll_area_keys(): {', '.join(str(k.name) for k in scroll.scroll_area_keys())}"
     )
@@ -139,7 +139,7 @@ def scroll_page(d: Demo) -> None:
     )
     window = window_scroll(d.app, d.page)
     if window is not None:
-        d.line(
+        d.text(
             f"this window: scroll_y {imgui.get_scroll_y():g} / {imgui.get_scroll_max_y():g}   "
             f"scrolled_by: {window.scrolled_by}   following: {window.following}   "
             f"at_foot: {window.at_foot}"
@@ -180,7 +180,7 @@ def scroll_page(d: Demo) -> None:
     here = scroll.wheels_here()
     s.raw_following = scroll.follow_tail(s.raw_following)
     imgui.end_child()
-    d.line(f"following: {s.raw_following}   wheels_here() on the raw child: {here}")
+    d.text(f"following: {s.raw_following}   wheels_here() on the raw child: {here}")
     if widgets.small_button("add 5 raw rows"):
         s.raw_lines += 5
     d.shows("scroll", "follow_tail", "wheels_here")

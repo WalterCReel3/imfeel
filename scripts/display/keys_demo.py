@@ -16,8 +16,11 @@ every page has something to scroll. A page window whose content still fits is *n
 check prints "N checked, M not checked", and exits non-zero unless that page is listed in
 `NOT_CHECKED` with the reason it cannot be (none are, now). A *key* is counted as checked only if
 the window had to move for it (its start was more than `TOL` from where it should end); otherwise
-it is reported "NOT checked" for that page and fails the run. Per-key totals are printed. End is
-pressed again while the foot grows under it, and the growth is stated.
+it is reported "NOT checked" for that page and fails the run. Per-key totals are printed, and they
+say what each press did and not only whether it could be judged: "N judged" (the key had to move),
+"P passed", "F FAILED (pages)" and "U NOT checked (pages)". A failing run therefore shows its
+failure on the key's own line. End is pressed again while the foot grows under it, and the growth
+is stated.
 
 The `List` page also gets the check a window scroll cannot give: keyboard **row movement** in the
 10,000-row `list_view` itself (click a row, then Down, PageDown, End, Home, Shift+Down), read off
@@ -171,18 +174,14 @@ def main() -> int:
             yield from tap(d, imgui.Key.home)
             d.check(s["y"] == 0.0, f"{page.title}: back at the top", f"{s['y']:.0f}")
             if page.key == "list":
-                yield from list_rows(d, app, s)
+                yield from list_rows(d, app, s, tally)
         d.check(not d.nav_keyboard(), "keyboard navigation off at the end")
         d.note(
             f"{len(checked)} page windows checked, {len(unchecked)} not checked"
             + (f" ({', '.join(unchecked)})" if unchecked else "")
         )
         for k in KEYS:
-            n, missed = tally.checked[k], tally.unchecked[k]
-            d.note(
-                f"{k}: {n} checked, {len(missed)} not checked"
-                + (f" ({', '.join(missed)})" if missed else "")
-            )
+            d.note(tally.line(k))
 
     try:
         return play(runner, d, script)
@@ -192,11 +191,29 @@ def main() -> int:
 
 
 class Tally:
-    """Per key: how many presses were checked, and on which pages one was not."""
+    """
+    Per key: the presses that were judged (the window had to move for them), how many of those
+    passed and on which pages one failed, and the pages where a press could not be judged.
+    "Judged" is not "passed": the tally line carries both, so a failing run cannot read as clean.
+    """
 
     def __init__(self) -> None:
         self.checked: dict[str, int] = {k: 0 for k in KEYS}
+        self.passed: dict[str, int] = {k: 0 for k in KEYS}
+        self.failed: dict[str, list[str]] = {k: [] for k in KEYS}
         self.unchecked: dict[str, list[str]] = {k: [] for k in KEYS}
+
+    def line(self, key: str) -> str:
+        failed, missed = self.failed[key], self.unchecked[key]
+        verdict = "FAILED" if failed or missed else "all passed"
+        return (
+            f"{key}: {self.checked[key]} judged, {self.passed[key]} passed, "
+            f"{len(failed)} FAILED"
+            + (f" ({', '.join(failed)})" if failed else "")
+            + f", {len(missed)} NOT checked"
+            + (f" ({', '.join(missed)})" if missed else "")
+            + f"  [{verdict}]"
+        )
 
 
 def press(
@@ -218,18 +235,33 @@ def press(
         d.check(False, f"{page}: {name} NOT checked", f"from {start:.1f}, already at {want:.1f}")
         return
     tally.checked[name] += 1
+    ok = abs(window["y"] - want) <= TOL
+    if ok:
+        tally.passed[name] += 1
+    else:
+        tally.failed[name].append(page)
     d.check(
-        abs(window["y"] - want) <= TOL,
+        ok,
         f"{page}: {name}",
         f"{start:.1f} -> {window['y']:.1f}, wanted {want:.1f} of {window['most']:.0f}",
     )
 
 
-def list_rows(d: Driver, app: AppState, window: dict[str, Any]) -> Iterator[int]:
+def list_rows(d: Driver, app: AppState, window: dict[str, Any], tally: Tally) -> Iterator[int]:
     """Keyboard row movement in the 10,000-row `list_view` of the List page, not its window."""
-    # The window's keys left it at the top; the list sits below the heading, so bring it in view.
+    # The window's keys left it at the top; the list sits below the heading, so bring it in view
+    # with End, pressed as a counted, judged press (it must move the window to the foot).
     d.move(window["rect"][0] + 3.0, window["rect"][1] + window["rect"][3] / 2.0)
-    yield from tap(d, imgui.Key.end)
+    yield from press(
+        d,
+        window,
+        "List (to bring the rows in view)",
+        tally,
+        "End",
+        imgui.Key.end,
+        lambda y, w: w["most"],
+    )
+    at_foot = window["y"]
     state = app.pages["list"]
     rows = d.state.get("list rows", {})
     x0, y0, w, h = window["rect"]
@@ -245,6 +277,14 @@ def list_rows(d: Driver, app: AppState, window: dict[str, Any]) -> Iterator[int]
     first = int(rows["index"])
     sel = state.selection
     d.check(sel.indices() == [first], "List: a click selects that row", f"{sel.indices()}")
+    yield 4
+    if abs(window["y"] - at_foot) > TOL:
+        # A click on a row scrolls it fully into view, so the window may move under it. Not a
+        # failure of a key, but stated, and the PageDown check below is measured from here.
+        d.note(
+            f"List: the row click moved the List window {at_foot:.0f} -> {window['y']:.0f} "
+            f"(the row was scrolled into view)"
+        )
     pointer = (rows["x"] + 40.0, rows["y"] + 8.0)
     d.move(*pointer)  # keys go to the list under the pointer
     yield 4
