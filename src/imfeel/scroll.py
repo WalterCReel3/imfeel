@@ -40,6 +40,11 @@ the view's `autoscroll=False` does the converse.
 
 State (whether it is following, whether a press began inside) lives in ImGui's
 per-window storage under the area's ID. Nothing is module-level.
+
+**`scroll_window()`** gives a window you did not open through `scroll_area` (a docked
+hello_imgui pane, a plain `imgui.begin` window) the same keys, drag-edge scroll and
+follow-tail, by running the same `_service` on the current window. It is a function called once
+at the end of the body, not a context manager (see its docstring for why).
 """
 
 from __future__ import annotations
@@ -50,6 +55,7 @@ from contextlib import contextmanager
 
 from imgui_bundle import imgui
 
+from .fonts import em
 from .palette import Palette, scrollbar_alphas, to_imvec4, with_alpha
 from .shortcuts import Scope, shortcut
 from .theme import resolve_palette
@@ -73,6 +79,14 @@ PAGE_OVERLAP_LINES = 1
 
 FOOT_TOLERANCE_PX = 1.0
 """How near the foot counts as being at it (follow-tail resumes)."""
+
+SCROLL_WINDOW_FLAGS = int(imgui.WindowFlags_.always_vertical_scrollbar.value)
+"""
+The window flags that give a window `scroll_area`'s scrollbar policy (the vertical bar always
+shown, so a bar appearing does not re-break every paragraph). A window reads its flags in `begin`,
+before `scroll_window` can run, so the caller passes these: `imgui.begin(name, None, flags |
+SCROLL_WINDOW_FLAGS)`, or `DockableWindow.imgui_window_flags = SCROLL_WINDOW_FLAGS`.
+"""
 
 _PENDING = float(imgui.FLT_MAX) / 2.0  # Dear ImGui's "no scroll asked for": ScrollTarget is FLT_MAX
 
@@ -333,6 +347,7 @@ def scroll_area(
     border: bool = False,
     keys: bool = True,
     drag_scroll: bool = True,
+    padding: tuple[float, float] | None = None,
     palette: Palette | None = None,
 ) -> Iterator[ScrollArea]:
     """
@@ -349,6 +364,13 @@ def scroll_area(
     allows a horizontal scrollbar. `border` draws the child's border. `keys=False` and
     `drag_scroll=False` turn those off. `palette` colours the scrollbar's track and grab
     (default: the one in force).
+
+    `padding` is the child's own window padding as `(x, y)` **in ems** (I9; whole pixels through
+    `fonts.em`), and it is applied even without a border: Dear ImGui gives a borderless child no
+    padding unless `always_use_window_padding` is set, so a margin either side of the text needs
+    both. pptmstr's transcript is `padding=(margin_ems, 0)`. The scrollbar sits outside the
+    padding, so with the bar shown the right margin is between the text and the bar. `None`
+    (the default) leaves the child as `begin_child` makes it.
 
     **Never turns keyboard navigation on.** Keys are routed (`imfeel.shortcuts.shortcut`) to the
     area when it is focused or hovered. If the host has switched navigation on itself, Dear ImGui's
@@ -368,7 +390,15 @@ def scroll_area(
         flags |= imgui.WindowFlags_.horizontal_scrollbar.value
     child_flags = imgui.ChildFlags_.borders.value if border else 0
     extent = imgui.ImVec2(*size) if not isinstance(size, imgui.ImVec2) else size
+    if padding is not None:
+        child_flags |= imgui.ChildFlags_.always_use_window_padding.value
+        imgui.push_style_var(
+            imgui.StyleVar_.window_padding, imgui.ImVec2(em(padding[0]), em(padding[1]))
+        )
+    # A child reads its window padding as it begins, so the push is popped straight after.
     visible = bool(imgui.begin_child(ident, extent, child_flags, flags))
+    if padding is not None:
+        imgui.pop_style_var()
     area = ScrollArea(visible)
     failed = True
     try:
@@ -390,6 +420,65 @@ def scroll_area(
             imgui.pop_style_color(4)
 
 
+def scroll_window(
+    *,
+    follow_tail: bool = False,
+    keys: bool = True,
+    drag_scroll: bool = True,
+) -> ScrollArea:
+    """
+    Give the **current window** `scroll_area`'s keys, drag-edge scrolling and follow-tail.
+    Call it once, at the **end** of the window's body, after its content:
+
+        if imgui.begin("Log", None, SCROLL_WINDOW_FLAGS):
+            ...content...
+            scroll_window(follow_tail=True)
+        imgui.end()
+
+        def pane() -> None:                      # a docked hello_imgui pane's gui_function
+            ...content...
+            scroll_window()
+
+    Up/Down one text line, PageUp/PageDown a page less a line, Home/End the ends, routed with
+    `imgui.shortcut` when the window is hovered or focused (hovered wins), never by turning
+    keyboard navigation on; a text field being typed in keeps its keys. Drag past the edge
+    scrolls at `edge_scroll`'s rate. Returns the same `ScrollArea` as `scroll_area` (what scrolled
+    it this frame, and whether it follows). It is the same `_service` `scroll_area` runs, so the
+    two cannot drift apart.
+
+    **A function at the end of the body, not a context manager.** A docked pane is begun and
+    ended by the host (hello_imgui calls its `gui_function` between them), so there is no
+    `begin` for a `with` block to wrap; and the work is all after the content (a route is
+    registered last so a nested `scroll_area`, which registered first, keeps its keys while it can
+    scroll; follow-tail pins the foot once the content's height is known). A context manager
+    would add an indent and nothing it could do before the content. The price is that a body
+    which returns early skips it: call it on every path, or in a `finally`.
+
+    **What it cannot do from inside the body: the scrollbar flag and the padding.** A window reads
+    its flags and its window padding in `begin`, before this runs. Pass `SCROLL_WINDOW_FLAGS`
+    for the always-shown vertical bar. For a margin, push `window_padding` around the `begin`
+    (`scroll_area(padding=...)` does it for a child); a docked pane has no per-window hook for
+    it, so the demo's panes put their content in the pane as it is.
+
+    A window that is collapsed or clipped (`skip_items`) is left alone. Nested `scroll_area`s
+    and imscribe views: a `scroll_area` under the pointer that can scroll keeps the keys; one
+    with nothing to scroll hands them here.
+    """
+    window = imgui.internal.get_current_window()
+    area = ScrollArea(not window.skip_items)
+    if window.skip_items:
+        return area
+    _service(
+        area,
+        follow=follow_tail,
+        keys=keys,
+        edge=drag_scroll,
+        storage_follow=imgui.get_id("##imfeel_following"),
+        storage_press=imgui.get_id("##imfeel_press"),
+    )
+    return area
+
+
 def scroll_area_keys() -> Sequence[imgui.Key]:
     """The keys a scroll area answers to, for the demo's label."""
     return tuple(key for key, _ in _KEYS)
@@ -402,10 +491,12 @@ __all__ = [
     "EDGE_MAX_SPEED",
     "FOOT_TOLERANCE_PX",
     "PAGE_OVERLAP_LINES",
+    "SCROLL_WINDOW_FLAGS",
     "ScrollArea",
     "edge_scroll",
     "follow_tail",
     "scroll_area",
     "scroll_area_keys",
+    "scroll_window",
     "wheels_here",
 ]

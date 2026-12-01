@@ -5,7 +5,7 @@
 # only consumes imscribe and imtypeset as installed packages.
 
 .DEFAULT_GOAL := help
-.PHONY: help bootstrap test lint format format-file typecheck check demo shot shots clean
+.PHONY: help bootstrap test lint format format-file typecheck check demo shot shots display-checks clean
 
 VENV    ?= .venv
 PY      ?= $(VENV)/bin/python
@@ -84,6 +84,19 @@ shots:             ## one screenshot per demo window into build/shots/
 	@for w in $$($(PY) -m imfeel.demo --list); do \
 	  scripts/with_display.sh $(PY) -m imfeel.demo --window $$w --screenshot build/shots/$$w.png $(ARGS) || exit $$?; \
 	done
+
+# Each scripts/display/<name>.py opens the real hello_imgui runner, plays input into io, measures,
+# and exits non-zero if a check fails. Files starting with an underscore are helpers, not checks.
+# Every check runs even if an earlier one failed; the target fails if any did. NOT part of `check`:
+# it needs a display (or the private Xvfb with_display.sh makes) and takes about a minute a script.
+# CHECK=keys_pane runs one.
+display-checks:    ## run the real-display checks in scripts/display/ (CHECK=name for one)
+	@status=0; \
+	for f in $(if $(CHECK),scripts/display/$(CHECK).py,$$(ls scripts/display/[a-z]*.py)); do \
+	  echo "== $$f"; \
+	  scripts/with_display.sh $(PY) $$f || status=1; \
+	done; \
+	exit $$status
 
 clean:             ## remove caches and generated files
 	rm -rf .mypy_cache .ruff_cache .pytest_cache build dist

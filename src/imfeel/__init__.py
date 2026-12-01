@@ -67,7 +67,15 @@ from .palette import (
     well_colours,
     with_alpha,
 )
-from .scroll import ScrollArea, edge_scroll, follow_tail, scroll_area, wheels_here
+from .scroll import (
+    SCROLL_WINDOW_FLAGS,
+    ScrollArea,
+    edge_scroll,
+    follow_tail,
+    scroll_area,
+    scroll_window,
+    wheels_here,
+)
 from .shortcuts import Scope, copy_shortcut, escape_closes, shortcut
 from .theme import (
     METRICS,
@@ -111,7 +119,9 @@ __all__ = [
     "ScrollArea",
     "edge_scroll",
     "follow_tail",
+    "SCROLL_WINDOW_FLAGS",
     "scroll_area",
+    "scroll_window",
     "wheels_here",
     "Scope",
     "copy_shortcut",
