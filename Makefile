@@ -88,7 +88,7 @@ shots:             ## one screenshot per demo window into build/shots/
 # Each scripts/display/<name>.py opens the real hello_imgui runner, plays input into io, measures,
 # and exits non-zero if a check fails. Files starting with an underscore are helpers, not checks.
 # Every check runs even if an earlier one failed; the target fails if any did. NOT part of `check`:
-# it needs a display (or the private Xvfb with_display.sh makes) and takes about a minute a script.
+# it needs a display (or the private Xvfb with_display.sh makes) and a few seconds a script.
 # CHECK=keys_pane runs one.
 display-checks:    ## run the real-display checks in scripts/display/ (CHECK=name for one)
 	@status=0; \
