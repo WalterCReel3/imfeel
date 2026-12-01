@@ -174,7 +174,7 @@ class Demo:
                 "set by imtypeset is not shown.",
             )
             return False
-        from imscribe import TypesetView, parse_markdown
+        from imscribe import TypesetView
 
         app = self.app
         if app.scribe_theme is None or app.scribe_theme_for != app.rendering:
@@ -187,9 +187,10 @@ class Demo:
         view = app.documents.get(key)
         if view is None:
             view = TypesetView(
-                parse_markdown(source, app.scribe_theme),
+                fonts.read_markdown(source, app.scribe_theme),
                 theme=app.scribe_theme,
                 palette=scribe,
+                math=True,
                 on_link=lambda target: setattr(app, "followed", target),
             )
             app.documents[key] = view

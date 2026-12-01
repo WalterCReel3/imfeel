@@ -13,7 +13,10 @@ Three things live here, none of which is state:
   sets it, and this is only how imfeel *configures* them. The values are
   pptmstr's `ui/typeset/roles.py` and `themes.py`.
 - Font **loading** (`load_fonts`), in pptmstr's order: the UI font first (it must
-  be `Fonts[0]`), then imscribe's faces behind it.
+  be `Fonts[0]`), then imscribe's faces behind it, the math face included.
+- **Formulas on by default** (`read_markdown`): `$...$`, `$$...$$` and a ```math
+  fence are typeset, display formulas at pptmstr's scale (`FORMULA_SCALE`,
+  `FORMULA_LINES`). imscribe's own `parse_markdown` has formulas off.
 
 imscribe is imported inside the functions that use it, so this module imports
 where imscribe cannot (its data is still readable).
@@ -23,6 +26,7 @@ from __future__ import annotations
 
 import enum
 import math
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -425,6 +429,203 @@ def imscribe_theme(config: RenderingConfig = DEFAULT_RENDERING) -> Any:
     return replace(base, blocks=blocks, faces=_faces(Slot.PROPORTIONAL))
 
 
+# -- formulas ------------------------------------------------------------------------------
+
+FORMULA_SCALE = 2.0
+"""
+How many times its text's size a display formula is set at when nothing stops it
+(pptmstr `ui/typeset/views.py:FORMULA_SCALE`: "formulas set at the body's size are
+undersized for how legible math glyphs are on screen", the operator's finding of
+2026-10-22).
+"""
+
+FORMULA_LINES = 5.0
+"""
+The tallest a display formula is set, in lines of its theme's paragraphs, unless that
+is less than its height at 1 (pptmstr `views.FORMULA_LINES`).
+"""
+
+FORMULA_AIR = 0.5
+"""Space above and below a display formula at 1, in lines of its style (pptmstr `FORMULA_AIR`)."""
+
+FORMULA_AIR_PER_SCALE = 0.25
+"""Lines of air gained per step of scale over 1 (pptmstr `FORMULA_AIR_PER_SCALE`)."""
+
+FORMULA_SCALE_STEPS = 8
+"""A scale is a whole number of eighths, rounded down (pptmstr `_SCALE_STEPS`)."""
+
+_MEASURE_WIDTH_PX = 100_000.0
+"""The measure a formula is measured at: wide enough that it is never wrapped."""
+
+_FENCE = re.compile(r"^( {0,3})(`{3,}|~{3,})[ \t]*([^\n]*?)[ \t]*$")
+
+
+def formula_scale(size: tuple[float, float, float], measure: float | None = None) -> float:
+    """
+    The scale a display formula is set at: `FORMULA_SCALE`, stepped down until it is
+    no wider than `measure` and no taller than `FORMULA_LINES` of its theme's lines,
+    and never below 1 (pptmstr `views.formula_scale`, same arithmetic).
+
+    `size` is its width and height at scale 1 and the line height, in pixels. One not
+    measured (a zero width or height) is set at 1. A formula already wider than the
+    measure at 1 is set at 1 and runs past it. `measure=None` fits to nothing.
+    """
+    wide, tall, line = size
+    if not (wide > 0.0 and tall > 0.0):
+        return 1.0
+    scale = FORMULA_SCALE
+    if line > 0.0:
+        scale = min(scale, FORMULA_LINES * line / tall)
+    if measure is not None:
+        scale = min(scale, measure / wide)
+    return max(1.0, math.floor(scale * FORMULA_SCALE_STEPS) / FORMULA_SCALE_STEPS)
+
+
+def math_fences_as_display(source: str) -> str:
+    """
+    `source` with each top-level ```` ```math ```` fence written as a `$$` block.
+
+    imscribe reads `$$...$$` and `$...$` once math is on, but a ```` ```math ````
+    fence is a code block to it, and pptmstr's apps write math as fences. A fence whose
+    info string is exactly `math` (a backtick or tilde fence, indented at most three
+    spaces) becomes `$$`, its body, `$$`, **line for line**, so the line numbers
+    `MarkdownDocument.sources` records are the author's. A fence that is inside another
+    fence, a quote or a list item is left alone (it is code there, as CommonMark has it),
+    and so is one whose body has a line that is only `$$` (it would end the block early).
+    An unclosed fence is closed at the end of the text, as CommonMark closes it.
+    """
+    lines = source.splitlines(keepends=True)
+    out: list[str] = []
+    index = 0
+    while index < len(lines):
+        opening = _FENCE.match(lines[index].rstrip("\r\n"))
+        if opening is None or (opening.group(2)[0] == "`" and "`" in opening.group(3)):
+            out.append(lines[index])
+            index += 1
+            continue
+        indent, marker, info = opening.groups()
+        end = index + 1
+        while end < len(lines):
+            closing = _FENCE.match(lines[end].rstrip("\r\n"))
+            if (
+                closing is not None
+                and closing.group(2)[0] == marker[0]
+                and len(closing.group(2)) >= len(marker)
+                and not closing.group(3)
+            ):
+                break
+            end += 1
+        body = lines[index + 1 : end]
+        closed = end < len(lines)
+        stop = end + 1 if closed else end
+        if info != "math" or any(line.strip() == "$$" for line in body):
+            out.extend(lines[index:stop])
+        else:
+            newline = "\r\n" if lines[index].endswith("\r\n") else "\n"
+            out.append(f"{indent}$${newline}")
+            out.extend(body)
+            if body and not body[-1].endswith(("\n", "\r")):
+                out.append(newline)
+            tail = lines[end][len(lines[end].rstrip("\r\n")) :] if closed else ""
+            out.append(f"{indent}$${tail}")
+        index = stop
+    return "".join(out)
+
+
+def _formula_size(block: Any, theme: Any) -> tuple[float, float, float] | None:
+    """
+    A display-formula block's width and height at scale 1 and its theme's paragraph line
+    height, in pixels, as imscribe's own typesetter lays it out. `None` where the library
+    is not ready (nothing is drawn then either) or cannot say.
+    """
+    try:
+        from imscribe import BlockKind, px_from_sp, typesetter
+
+        if not typesetter.ready():
+            return None
+        native = typesetter.module()
+        if native is None:
+            return None
+        runs = [native.Run(*run) for run in block.runs]
+        with native.Paragraph() as paragraph:
+            paragraph.set_text(block.text, runs)
+            paragraph.layout(_MEASURE_WIDTH_PX, typesetter.base_style(theme))
+            lines = paragraph.lines()
+        line = float(px_from_sp(theme.style(BlockKind.PARAGRAPH).leading, theme.px_per_inch))
+    except Exception:
+        return None
+    if not lines:
+        return None
+    left = min(float(row.min[0]) for row in lines)
+    right = max(float(row.max[0]) for row in lines)
+    top = min(float(row.min[1]) for row in lines)
+    foot = max(float(row.max[1]) for row in lines)
+    return right - left, foot - top, line
+
+
+def _is_display_formula(block: Any) -> bool:
+    """Whether a block is nothing but one display formula that was set."""
+    found: Any = getattr(block, "formulas", ())
+    return (
+        len(found) == 1
+        and found[0].display
+        and found[0].state == "set"
+        and (found[0].start, found[0].end) == (0, len(block.text))
+    )
+
+
+def read_markdown(
+    source: str,
+    theme: Any,
+    *,
+    measure: float | None = None,
+    reader: Any = None,
+    references: bool = True,
+) -> Any:
+    """
+    imscribe's `parse_markdown` with imfeel's defaults: **formulas on**.
+
+    The convention for reading a markdown document an app hands to a `TypesetView`:
+    `$...$` (inline) and `$$...$$` (display) are typeset, so is a ```` ```math ````
+    fence (`math_fences_as_display`), and a display formula is set at `FORMULA_SCALE`
+    times its text, stepped down to fit `FORMULA_LINES` lines and, with `measure`, a
+    width in pixels (`formula_scale`). The air above and below a scaled formula grows
+    with its scale (`FORMULA_AIR`, `FORMULA_AIR_PER_SCALE`).
+
+    imscribe sets a formula in `Face.MATH`, which `load_fonts` loads. A formula the
+    library refuses is shown as its source, in the code face (the library's rule).
+    Scaling needs imscribe ready (it measures with the library's typesetter): where it
+    is not, formulas are read and left at scale 1. `reader` and `references` are
+    imscribe's, unchanged. Returns imscribe's `MarkdownDocument`.
+
+    Not covered: a `math` fence inside a quote or list item stays code; a formula's
+    scale is fitted to `measure` when this is called, so a pane that is later resized
+    keeps the scale it was read with. A mermaid fence is code (no imscribe or imtypeset
+    renderer).
+    """
+    from imscribe import parse_markdown
+
+    document = parse_markdown(
+        math_fences_as_display(source), theme, math=True, references=references, reader=reader
+    )
+    blocks = tuple(_scaled(block, theme, measure) for block in document.blocks)
+    return replace(document, blocks=blocks)
+
+
+def _scaled(block: Any, theme: Any, measure: float | None) -> Any:
+    """A display-formula block set at its `formula_scale`; any other block unchanged."""
+    if not _is_display_formula(block):
+        return block
+    size = _formula_size(block, theme)
+    if size is None:
+        return block
+    scale = formula_scale(size, measure)
+    air = round(block.style.leading * (FORMULA_AIR + FORMULA_AIR_PER_SCALE * (scale - 1.0)))
+    style = replace(block.style, space_above=air, space_below=block.style.space_below + air)
+    runs = tuple(run._replace(scale=scale) for run in block.runs)
+    return replace(block, runs=runs, style=style)
+
+
 # -- loading -------------------------------------------------------------------------------
 
 
@@ -435,12 +636,14 @@ class Fonts:
 
     `body` and `bold` are `None` where the file could not be loaded (a missing
     asset is not fatal: `imgui.push_font(None, size)` keeps the current face).
-    `typeset` is whether imscribe's faces loaded (`imscribe.ready()`).
+    `typeset` is whether imscribe's faces loaded (`imscribe.ready()`), `math` whether
+    the math face is among them (`math_ready`): formulas need it.
     """
 
     body: imgui.ImFont | None
     bold: imgui.ImFont | None
     typeset: bool
+    math: bool = False
 
 
 def load_ui_fonts() -> tuple[imgui.ImFont | None, imgui.ImFont | None]:
@@ -487,7 +690,10 @@ def load_typeset_fonts(bold: Path | None = BOLD_FILE) -> bool:
 
     Registers the vendored bold monospace as `Face.CODE_BOLD` (only where the
     registry does not already say so: a registration drops what the library read
-    from a font file), then `imscribe.load_fonts()`. Call it **after** the UI
+    from a font file), then `imscribe.load_fonts` for **every** `Face`, `Face.MATH`
+    included (that is the library's default too; it is named here because formulas
+    are on by default, `read_markdown`, and `math_ready` tells whether the face is
+    there). Call it **after** the UI
     font, at the end of the same callback: imscribe puts a proportional face and
     a second Inconsolata without icons on the atlas, and either one as `Fonts[0]`
     would become the font of every widget.
@@ -502,7 +708,20 @@ def load_typeset_fonts(bold: Path | None = BOLD_FILE) -> bool:
             held = registered_fonts()
             if held.get(Face.CODE_BOLD) != bold.resolve():
                 register_font(Face.CODE_BOLD, bold.resolve())
-        return bool(imscribe.load_fonts()) and bool(imscribe.ready())
+        return bool(imscribe.load_fonts(faces=tuple(Face))) and bool(imscribe.ready())
+    except Exception:
+        return False
+
+
+def math_ready() -> bool:
+    """
+    Whether imscribe has a font for `Face.MATH` in the current ImGui context: what a
+    formula is set in. `False` where imscribe is not ready.
+    """
+    try:
+        from imscribe import Face, typesetter
+
+        return bool(typesetter.ready()) and typesetter.font(Face.MATH) is not None
     except Exception:
         return False
 
@@ -519,4 +738,4 @@ def load_fonts() -> Fonts:
     """
     body, bold = load_ui_fonts()
     typeset = load_typeset_fonts() if body is not None else False
-    return Fonts(body=body, bold=bold, typeset=typeset)
+    return Fonts(body=body, bold=bold, typeset=typeset, math=typeset and math_ready())
