@@ -1136,8 +1136,11 @@ one is 1.03 dark and 1.00 HC, told apart by hue only. Text on every fill is at l
 `theme.style_colours` for `Col_.header` / `_hovered` / `_active`: hovered `accent` at 0.28 and held `focus`
 at 0.35 (pptmstr's, unchanged); selected is the palette's `selection` unchanged where it clears the floors,
 otherwise the least 0.1% step of it toward `text` that does. So pptmstr dark, high contrast and cyberpunk are
-byte-identical to before; **pptmstr light's selected fill goes `D3E2F7` to `A5B1C3`, plain's `5C4D3A` to
-`695C4A`** (a taste call, reversible in one word: stepping toward `accent` gives `87B6D5` for light). Because
+byte-identical to before; **plain's selected fill goes `5C4D3A` to `695C4A`** (toward `text`). **pptmstr light's
+goes `D3E2F7` to `C1D8EF`**: in a light theme (`is_dark` False) the step is toward `accent`, not `text`, for
+the least fill that clears `SELECTED_FLOOR` and is still weaker than the hover on every surface (the
+operator's answer to `dq-e965b5a8f8d3`, below; round two's first light value, `A5B1C3` toward `text`, was
+judged too heavy). Because
 it is the same `Col_.header`, a `list_view` selected row changes with it, which is what makes a selected combo
 item and a selected row the same thing. `palette._orbital`: `dock_well` is `panel_alt` stepped toward `text`
 until `FRAME_FLOOR` on `bg` and `panel` (cyberpunk `0F1720` to `151E27`). `values.combo(label, current, items,
@@ -1159,7 +1162,7 @@ Audit (floor, then each theme; `-` is reported only):
 | frame rest / window | 1.12 | 1.23 | 1.17 | 1.21 | 1.18 | 1.30 |
 | frame rest / pane | 1.12 | 1.14 | 1.27 | 1.21 | 1.13 | 1.12 |
 | frame hovered / worst surface | 1.25 | 1.41 | 1.28 | 1.36 | 1.41 | 1.33 |
-| frame hovered / frame rest (hue differs) | - | 1.15 | 1.02 | 1.13 | 1.19 | 1.03 |
+| frame hovered / frame rest (not floored: its hue differs) | - | 1.15 | 1.02 | 1.13 | 1.19 | 1.03 |
 | arrow button / frame | 1.10 | 1.43 | 1.53 | 1.42 | 1.14 | 1.13 |
 | text / arrow button | 4.50 | 6.54 | 8.10 | 12.30 | 10.71 | 8.58 |
 | text / frame | 4.50 | 9.35 | 12.38 | 17.40 | 12.21 | 9.67 |
@@ -1167,29 +1170,39 @@ Audit (floor, then each theme; `-` is reported only):
 | popup / window (the combo outlines its popup) | - | 1.17 | 1.07 | 1.10 | 1.10 | 1.26 |
 | popup / pane (the combo outlines its popup) | - | 1.09 | 1.17 | 1.10 | 1.05 | 1.09 |
 | popup border / popup | 1.30 | 1.32 | 1.42 | 19.03 | 1.41 | 1.42 |
-| selected item / worst surface | 1.25 | 1.27 | 1.85 | 2.54 | 1.36 | 1.95 |
+| selected item / worst surface | 1.25 | 1.27 | 1.25 | 2.54 | 1.36 | 1.95 |
 | hovered item / worst surface | 1.40 | 1.80 | 1.47 | 1.83 | 1.95 | 1.54 |
 | held item / worst surface | 1.40 | 1.86 | 1.79 | 1.82 | 1.62 | 1.90 |
-| selected item / hovered item | 1.25 | 1.30 | 1.26 | 1.29 | 1.37 | 1.27 |
-| held item / hovered item (hue differs) | - | 1.03 | 1.21 | 1.00 | 1.20 | 1.24 |
-| text / selected item | 4.50 | 7.72 | 7.25 | 7.50 | 9.64 | 5.11 |
+| selected item / hovered item (light: not floored, hover is the stronger) | 1.25 | 1.30 | 1.03 | 1.29 | 1.37 | 1.27 |
+| held item / hovered item (not floored: its hue differs) | - | 1.03 | 1.21 | 1.00 | 1.20 | 1.24 |
+| text / selected item | 4.50 | 7.72 | 10.74 | 7.50 | 9.64 | 5.11 |
 | text / hovered item | 4.50 | 5.46 | 9.12 | 9.71 | 6.61 | 6.47 |
 | text / held item | 4.50 | 5.29 | 7.52 | 9.94 | 8.07 | 5.24 |
 | edge bar (focus) / popup | 3.00 | 5.75 | 6.12 | 7.79 | 5.49 | 5.55 |
-| edge bar (focus) / selected item | 2.50 | 4.52 | 3.30 | 3.07 | 4.04 | 2.84 |
+| edge bar (focus) / selected item | 2.50 | 4.52 | 4.90 | 3.07 | 4.04 | 2.84 |
 
 | selected fill | pptmstr | pptmstr_light | pptmstr_high_contrast | cyberpunk | plain |
 |---|---|---|---|---|---|
 | palette `selection` | `2B3550` | `D3E2F7` | `0050B3` | `4F1D3C` | `5C4D3A` |
-| `header` after `header_colours` | `2B3550` | `A5B1C3` | `0050B3` | `4F1D3C` | `695C4A` |
+| `header` after `header_colours` | `2B3550` | `C1D8EF` | `0050B3` | `4F1D3C` | `695C4A` |
 | `selection` on the popup, before | 1.27 | 1.12 | 2.54 | 1.36 | 1.56 |
-| a `list_view` selected row on its pane (same fill, same bar) | 1.38 | 2.17 | 2.80 | 1.43 | 2.13 |
+| a `list_view` selected row on its pane (same fill, same bar) | 1.38 | 1.46 | 2.80 | 1.43 | 2.13 |
 | a hovered `list_view` row on its pane | 1.81 | 1.51 | 1.83 | 1.95 | 1.57 |
 
-*Basis: computed by `scripts/combo_audit.py` (run by the `r2-combo` builder, table copied from its output);
-asserted in `tests/test_combo.py` for all five themes. The light and plain selected fills were measured and
-viewed only in the demo's `combo` window (plain's pictured); whether `A5B1C3` is too heavy for a light
-theme's selected row is for the operator's eye.*
+**pptmstr light's selected fill, `C1D8EF`** (`dq-e965b5a8f8d3`: "Let's go with the lighter fill"): 1.25:1 on a popup
+(`EBEDF2`) and 1.46:1 on a pane (`FFFFFF`), text on it 10.7:1, the focus bar on it 4.9:1 (the audit rows above);
+it is lighter than the hover (1.47 / 1.51 on the same grounds), so hover is the stronger state as in the dark
+theme. **Not floored for a light theme: selected against hovered is 1.03 to 1.18, not `APART_FLOOR` 1.25.**
+A light hover is only about 1.5:1 off its surfaces, and a fill that is 1.25 off them and 1.25 off the hover
+and lighter than the hover would need 1.56:1, so the three cannot all hold; the lighter fill was chosen and the
+third floor dropped for light themes (`theme.combo_contrasts` floors that pair only where `is_dark`). The two
+are told apart by the hover's teal against the fill's lavender-blue hue, and a selected row by its focus bar.
+The 1.4 to 1.5 asked for is met on the pane and not on the popup, where `SELECTED_FLOOR` 1.25 is the binding
+limit (the least fill that clears it; a lighter one is below the floor).
+
+*Basis: computed by `scripts/combo_audit.py`, table copied from its output; asserted in `tests/test_combo.py`
+for all five themes. The light and plain selected fills were measured and viewed only in the demo's `combo`
+window; whether `C1D8EF` and plain's `695C4A` read well is for the operator's eye.*
 
 ### 11.6 imscribe: what the demo uses, and what it cannot show
 

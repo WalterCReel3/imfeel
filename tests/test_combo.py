@@ -60,7 +60,10 @@ def test_selected_hovered_and_the_popup_tell_apart_by_measured_contrast(name: st
         hovered = composite(c["header_hovered"], ground)
         assert contrast_ratio(selected, ground) >= pal.SELECTED_FLOOR
         assert contrast_ratio(hovered, ground) >= pal.HOVERED_FLOOR
-        assert contrast_ratio(selected, hovered) >= pal.APART_FLOOR
+        if p.is_dark:
+            assert contrast_ratio(selected, hovered) >= pal.APART_FLOOR
+        else:  # a light hover is ~1.5:1, so it cannot be 1.25 apart and lighter: it is stronger
+            assert contrast_ratio(selected, ground) < contrast_ratio(hovered, ground)
         assert contrast_ratio(p.text, selected) >= pal.TEXT_FLOOR
         assert contrast_ratio(p.text, hovered) >= pal.TEXT_FLOOR
 
@@ -89,7 +92,31 @@ def test_a_selection_that_reads_is_left_exactly_as_it_is(p: Palette) -> None:
     assert header_colours(p).selected == p.selection
 
 
-@pytest.mark.parametrize("p", [PPTMSTR_LIGHT, PLAIN])
+def test_pptmstr_lights_selected_fill_is_the_lighter_bluer_one_the_operator_chose() -> None:
+    # dq-e965b5a8f8d3: "Let's go with the lighter fill" (not A5B1C3, 1.85:1 on the popup).
+    p = PPTMSTR_LIGHT
+    got = header_colours(p).selected
+    assert pal.hex_of(got) == "C1D8EF"
+    popup, pane = (contrast_ratio(got, g) for g in (p.panel_alt, p.panel))
+    assert pal.SELECTED_FLOOR <= popup < 1.3 and 1.4 <= pane < 1.5
+    for g in pal.header_surfaces(p):  # lighter than the hover, which is the stronger state
+        assert contrast_ratio(got, g) < contrast_ratio(composite(header_colours(p).hovered, g), g)
+    # toward `accent`: bluer, each channel on the line from `selection` to `accent`
+    for k in range(3):
+        lo, hi = sorted((p.selection[k], p.accent[k]))
+        assert lo - 0.005 <= got[k] <= hi + 0.005
+    assert got[2] - got[0] > p.selection[2] - p.selection[0]
+
+
+def test_pptmstr_lights_selected_fill_is_the_least_step_toward_accent() -> None:
+    p = PPTMSTR_LIGHT
+    got = header_colours(p).selected
+    t = max(abs(got[k] - p.selection[k]) / abs(p.accent[k] - p.selection[k]) for k in range(3))
+    less = pal.opaque8(mix(p.selection, p.accent, max(t - 0.004, 0.0)))
+    assert any(contrast_ratio(less, g) < pal.SELECTED_FLOOR for g in pal.header_surfaces(p))
+
+
+@pytest.mark.parametrize("p", [PLAIN])
 def test_a_selection_that_does_not_read_is_stepped_toward_text_and_by_the_least(p: Palette) -> None:
     got = header_colours(p).selected
     assert got != p.selection

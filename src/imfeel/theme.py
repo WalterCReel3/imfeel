@@ -299,9 +299,9 @@ def combo_contrasts(palette: Palette) -> tuple[Contrast, ...]:
         HOVERED_FLOOR,
     )
     add(
-        "selected item / hovered item",
+        "selected item / hovered item (a light theme's is not floored: its hover is the stronger)",
         worst([contrast_ratio(selected, fill("header_hovered", g)) for g in item_grounds]),
-        APART_FLOOR,
+        APART_FLOOR if palette.is_dark else None,
     )
     add(
         "held item / hovered item (not floored: its hue differs)",

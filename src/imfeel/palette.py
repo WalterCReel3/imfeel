@@ -470,25 +470,40 @@ def header_surfaces(palette: Palette) -> tuple[RGBA, ...]:
 
 @lru_cache(maxsize=128)
 def _header_colours(
-    selection: RGBA, text: RGBA, accent: RGBA, focus: RGBA, grounds: tuple[RGBA, ...]
+    selection: RGBA,
+    text: RGBA,
+    accent: RGBA,
+    focus: RGBA,
+    grounds: tuple[RGBA, ...],
+    is_dark: bool,
 ) -> HeaderColours:
     hovered = with_alpha(accent, 0.28)
     active = with_alpha(focus, 0.35)
+    # A light theme's hover is only about 1.5:1 off its surfaces, so a selected fill that is
+    # `SELECTED_FLOOR` off them cannot also be `APART_FLOOR` off the hover and stay lighter
+    # than it (1.25 x 1.25 > 1.5). The operator chose the lighter fill (DECISIONS): there the
+    # selected fill steps toward `accent` and the hover is the stronger state, not 1.25 apart.
+    toward = text if is_dark else accent
 
     def reads(fill: RGBA) -> bool:
         return all(
             contrast_ratio(fill, ground) >= SELECTED_FLOOR
-            and contrast_ratio(fill, composite(hovered, ground)) >= APART_FLOOR
+            and (
+                contrast_ratio(fill, composite(hovered, ground)) >= APART_FLOOR
+                if is_dark
+                else contrast_ratio(fill, ground)
+                < contrast_ratio(composite(hovered, ground), ground)
+            )
             and contrast_ratio(text, fill) >= TEXT_FLOOR
             and contrast_ratio(focus, fill) >= BAR_ON_FILL_FLOOR
             for ground in grounds
         )
 
     for step in range(HEADER_STEPS + 1):
-        tried = selection if step == 0 else opaque8(mix(selection, text, step / HEADER_STEPS))
+        tried = selection if step == 0 else opaque8(mix(selection, toward, step / HEADER_STEPS))
         if reads(tried):
             return HeaderColours(tried, hovered, active)
-    return HeaderColours(text, hovered, active)
+    return HeaderColours(toward, hovered, active)
 
 
 def header_colours(palette: Palette) -> HeaderColours:
@@ -497,11 +512,18 @@ def header_colours(palette: Palette) -> HeaderColours:
     (pptmstr's `header_hovered` and `header_active`). `selected` is the palette's `selection`
     itself where it is `SELECTED_FLOOR` off the surfaces (`header_surfaces`) and
     `APART_FLOOR` off the hovered fill, and the least step of it toward `text` that is
-    otherwise. pptmstr's dark, high contrast and cyberpunk need no step; its light
-    `selection` (1.12 on a popup) and plain's (1.01 against the hover) do.
+    otherwise. pptmstr's dark, high contrast and cyberpunk need no step; plain's
+    (1.01 against the hover) does. In a light theme (`is_dark` False) the step is toward
+    `accent`, for the least fill that clears `SELECTED_FLOOR` and is still weaker than the
+    hover on every surface: pptmstr light's `selection` (1.12 on a popup) steps to `C1D8EF`.
     """
     return _header_colours(
-        palette.selection, palette.text, palette.accent, palette.focus, header_surfaces(palette)
+        palette.selection,
+        palette.text,
+        palette.accent,
+        palette.focus,
+        header_surfaces(palette),
+        palette.is_dark,
     )
 
 
