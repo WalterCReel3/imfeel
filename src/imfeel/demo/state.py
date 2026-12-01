@@ -49,6 +49,10 @@ class AppState:
     """Per-page state, by page key (made on first use)."""
     seen: dict[str, set[str]] = field(default_factory=dict)
     """What each page has drawn so far, by page key: `module.name` strings."""
+    labels: dict[str, list[str]] = field(default_factory=dict)
+    """The text each page has emitted through the labelled-drawing helpers, by page key."""
+    followed: str = ""
+    """The last link a document view had clicked (the demo follows nothing; it says so)."""
     documents: dict[str, Any] = field(default_factory=dict)
     scribe_theme: Any = None
     scribe_theme_for: RenderingConfig | None = None
@@ -62,6 +66,7 @@ class Demo:
         self.app = app
         self.page = page
         app.seen.setdefault(page, set())
+        app.labels.setdefault(page, [])
 
     # -- state and records -------------------------------------------------------------
 
@@ -77,28 +82,41 @@ class Demo:
         return found
 
     def shows(self, module: str, *names: str) -> None:
-        """Record that the page just drew these defaults of `module` (`module.name`)."""
+        """
+        Record that the page just drew these defaults of `module` (`module.name`).
+
+        A claim, not proof: `tests/test_demo.py` also requires each name to appear in the text the
+        page emitted through the helpers below (`is_labelled`), so a default is shown only if it
+        is named on screen.
+        """
         self.app.seen[self.page].update(f"{module}.{name}" for name in names)
+
+    def _emit(self, text: str) -> None:
+        self.app.labels[self.page].append(text)
 
     # -- labelled drawing --------------------------------------------------------------
 
     def heading(self, title: str) -> None:
+        self._emit(title)
         widgets.section(title, palette=self.palette)
         self.shows("widgets", "section")
 
     def convention(self, text: str) -> None:
         """The convention a block of the page demonstrates, in the dim ink, wrapped."""
+        self._emit(text)
         imgui.push_text_wrap_pos(0.0)
         imgui.text_colored(to_imvec4(self.palette.text_dim), f"Convention: {text}")
         imgui.pop_text_wrap_pos()
 
     def note(self, text: str) -> None:
+        self._emit(text)
         imgui.push_text_wrap_pos(0.0)
         imgui.text_colored(to_imvec4(self.palette.text_dim), text)
         imgui.pop_text_wrap_pos()
 
     def line(self, text: str) -> None:
         """One line of text, wrapped at the window's edge."""
+        self._emit(text)
         imgui.push_text_wrap_pos(0.0)
         imgui.text_unformatted(text)
         imgui.pop_text_wrap_pos()
@@ -119,6 +137,7 @@ class Demo:
 
     def swatch(self, colour: tuple[float, float, float, float], label: str) -> None:
         """A filled square the height of a line, then `label`."""
+        self._emit(label)
         size = imgui.get_text_line_height()
         origin = imgui.get_cursor_screen_pos()
         draw = imgui.get_window_draw_list()
@@ -129,6 +148,11 @@ class Demo:
         imgui.same_line()
         imgui.text(label)
 
+    def text(self, text: str) -> None:
+        """One unwrapped line of text, which the page's labels count."""
+        self._emit(text)
+        imgui.text(text)
+
     # -- imscribe documents ------------------------------------------------------------
 
     def typeset_ready(self) -> bool:
@@ -138,6 +162,10 @@ class Demo:
         """
         `source` as an imscribe markdown view in imfeel's default rendering. False when
         imscribe cannot draw (its fonts did not load): the page says so instead.
+
+        The view has a link handler, which is what makes imscribe ink a link in the palette's
+        `link` ink (accent): without one a link is drawn as plain text. The handler follows
+        nothing (a demo opens no browser); it records the target in `AppState.followed`.
         """
         if not self.typeset_ready():
             imgui.text_colored(
@@ -162,10 +190,24 @@ class Demo:
                 parse_markdown(source, app.scribe_theme),
                 theme=app.scribe_theme,
                 palette=scribe,
+                on_link=lambda target: setattr(app, "followed", target),
             )
             app.documents[key] = view
         view.draw(palette=scribe)
         return True
+
+
+def is_labelled(name: str, texts: Sequence[str]) -> bool:
+    """
+    Whether `module.name` is named in `texts`: its member name, case and `_`-vs-space aside
+    (a trailing `_` is a Python spelling of a keyword and is dropped).
+    """
+    member = _norm(name.partition(".")[2].rstrip("_"))
+    return any(member in _norm(text) for text in texts)
+
+
+def _norm(text: str) -> str:
+    return text.lower().replace("_", " ")
 
 
 def _show(value: object) -> str:

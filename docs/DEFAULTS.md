@@ -916,6 +916,13 @@ bullet and ordered list, quote, inline code, fenced code with and without a
 language, table, a link, a bare URL, a `math` fence (if `ui` can draw it), a
 `mermaid` fence (shown as code if no renderer).
 
+*As built (verified in a screenshot of the demo's `rendering` window):* imscribe, which
+imfeel does not give a formula reader or a figure renderer, sets the `math` and `mermaid`
+fences as code blocks, and does **not** link a bare `http(s)://` address (pptmstr patches
+a private parser for that; imfeel does not copy it). The sample prints both as such and
+says so. A link is inked in the palette's link ink only because the view is made with an
+`on_link` handler (the demo's records the target and opens nothing).
+
 ---
 
 ## 7. Lists and rows (*proposal built on I4*)

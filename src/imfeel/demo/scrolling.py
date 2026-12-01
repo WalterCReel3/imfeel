@@ -76,6 +76,8 @@ def scroll_page(d: Demo) -> None:
         border=True,
     ) as area:
         d.draw_document("long", long_document())
+    if d.app.followed:
+        d.line(f"link followed (the demo opens nothing): {d.app.followed}")
     d.line(
         f"scroll_y {area.scroll_y:g} / {area.scroll_max_y:g}   scrolled_by: {area.scrolled_by}   "
         f"at_foot: {area.at_foot}"
@@ -97,6 +99,10 @@ def scroll_page(d: Demo) -> None:
         for line in s.lines:
             imgui.text(line)
     d.line(f"following: {log.following}   scrolled_by: {log.scrolled_by}   lines: {len(s.lines)}")
+    d.line(
+        f"ScrollArea (what `as area` holds): visible {log.visible}, following {log.following}; "
+        f"scroll_area_keys(): {', '.join(str(k.name) for k in scroll.scroll_area_keys())}"
+    )
     if widgets.small_button("append 10 lines"):
         s.lines.extend(f"{len(s.lines) + i:04d}  appended by the button" for i in range(10))
     imgui.same_line()
@@ -201,6 +207,7 @@ def list_page(d: Demo) -> None:
     ):
         s.changes += 1
     d.shows("listview", "list_view", "Selection", "MULTI_SELECT_FLAGS")
+    d.constants("listview", ("MULTI_SELECT_FLAGS",))
     sel = s.selection
     d.line(
         f"selected: {len(sel)} of 10,000   anchor {sel.anchor}   cursor {sel.cursor}   "
@@ -237,7 +244,7 @@ def shortcuts_page(d: Demo) -> None:
     if shortcuts.copy_shortcut(scope=shortcuts.Scope.WINDOW):
         s.hits["copy"] += 1
     d.line(f"Ctrl+C while this window is focused or hovered (copy_shortcut): {s.hits['copy']}")
-    d.shows("shortcuts", "shortcut", "Scope", "copy_shortcut", "KeyChord")
+    d.shows("shortcuts", "shortcut", "Scope", "copy_shortcut")
 
     d.heading("escape_closes")
     d.convention(

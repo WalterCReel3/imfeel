@@ -20,7 +20,9 @@ from harness import Sim
 from imfeel import extras, fonts, listview, palette, scroll, shortcuts, theme, widgets
 from imfeel.demo import PAGES, PAGES_BY_KEY, AppState, Demo, all_declared, build_runner
 from imfeel.demo import app as demo_app
-from imfeel.demo.state import MODULES
+from imfeel.demo.docs import RENDERING_SAMPLE, long_document
+from imfeel.demo.state import MODULES, is_labelled
+from imfeel.demo.theming import scribe_palette_map
 from imfeel.fonts import load_typeset_fonts
 from imfeel.palette import THEMES
 from imfeel.theme import apply_style, use_palette
@@ -31,6 +33,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # else a module exports must be shown by a page: add the page, or add it here and say why.
 NOT_A_DEFAULT: dict[str, str] = {
     "palette.RGBA": "a type alias",
+    "shortcuts.KeyChord": "a type alias (an ImGui key chord int)",
     "palette.ButtonColours": "the value button_colours returns (shown through it)",
     "palette.LinkInks": "the value link_inks returns (shown through it)",
     "palette.WellColours": "the value well_colours returns (shown through it)",
@@ -50,6 +53,9 @@ NOT_A_DEFAULT: dict[str, str] = {
     "extras.DEFAULTS": "the mapping of the constants listed individually",
     "listview.DEFAULTS": "the mapping of the constants listed individually",
     "theme.mix": "re-exported from palette",
+    "palette.relative_luminance": "an input of contrast_ratio, shown through it",
+    "palette.mix": "a helper the derived inks are built with; shown through them",
+    "palette.opaque8": "a helper the derived inks are built with; shown through them",
 }
 
 
@@ -150,6 +156,64 @@ def test_a_page_draws_everything_it_declares(sim: Sim, app: AppState, key: str) 
     page = PAGES_BY_KEY[key]
     drawn = app.seen[key]
     assert page.shows <= drawn, f"{key} declares but did not draw: {sorted(page.shows - drawn)}"
+    unnamed = sorted(n for n in page.shows if not is_labelled(n, app.labels[key]))
+    assert not unnamed, f"{key} draws these but no label on its window names them: {unnamed}"
+
+
+def test_is_labelled_wants_the_name_on_screen() -> None:
+    texts = ["the ellipsis_by call", "Palette.with_ is frozen"]
+    assert is_labelled("extras.ellipsis_by", texts)
+    assert is_labelled("palette.with_", texts)  # a trailing underscore is dropped
+    assert not is_labelled("extras.wants_send", texts)
+
+
+def test_the_theme_page_prints_every_col_slot_apply_style_sets(sim: Sim, app: AppState) -> None:
+    draw(sim, app, "theme")
+    lines = app.labels["theme"]
+    for col, colour in theme.style_colours(app.palette):
+        assert any(col.name in line and palette.hex_of(colour) in line for line in lines), col
+
+
+def test_the_rendering_page_prints_the_palette_map_read_off_imscribe(
+    sim: Sim, app: AppState
+) -> None:
+    draw(sim, app, "rendering")
+    lines = app.labels["rendering"]
+    rows = scribe_palette_map(app.palette)
+    assert len(rows) == 26  # page, ink, rule, highlight, link; 6 headings; quote, code; 13 diff
+    for name, _, _colour in rows:
+        assert any(line.startswith(name) for line in lines), name
+    by_name = {name: colour for name, _, colour in rows}
+    assert by_name["page"][:3] == pytest.approx(app.palette.panel[:3], abs=1 / 255)
+    assert by_name["link"][:3] == pytest.approx(app.palette.accent[:3], abs=1 / 255)
+    assert by_name["QUOTE ink"][:3] == pytest.approx(app.palette.text_dim[:3], abs=1 / 255)
+
+
+def test_the_rendering_sample_has_every_block_DEFAULTS_6_7_lists() -> None:
+    for wanted in (
+        "# ", "## ", "### ", "#### ", "##### ", "###### ",  # h1..h6
+        "```python", "```math", "```mermaid", "https://example.com/bare", "[link](",
+        "> ", "- bullet", "1. ordered", "| column |", "`inline code`", "**bold**", "*italic*",
+    ):  # fmt: skip
+        assert wanted in RENDERING_SAMPLE, wanted
+    assert "\n```\na fenced block" in RENDERING_SAMPLE  # a fence without a language
+
+
+def test_document_views_have_a_link_handler_so_imscribe_inks_the_links(
+    sim: Sim, app: AppState
+) -> None:
+    """Without `on_link` imscribe draws a link as plain text (`TypesetView._link_color`)."""
+    draw(sim, app, "scroll")
+    view = app.documents["long"]
+    assert view.on_link is not None
+    view.on_link("https://example.com/x")
+    assert app.followed == "https://example.com/x"
+    assert "palette's link ink" in long_document()
+
+
+def test_with_display_script_leaves_no_temp_directory_behind() -> None:
+    script = (ROOT / "scripts" / "with_display.sh").read_text()
+    assert "mktemp" not in script and "HOME_DIR" not in script
 
 
 @pytest.mark.parametrize("key", [p.key for p in PAGES])

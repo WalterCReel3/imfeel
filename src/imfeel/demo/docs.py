@@ -19,7 +19,8 @@ def long_document() -> str:
             f"Paragraph {n}. The quick brown fox jumps over the lazy dog, and then does it "
             "again, because a document must be long enough to scroll. Prose is set in the "
             "proportional face at the body size with `inline code` in the monospace one, and "
-            f"a [link](https://example.com/section-{n}) is inked as the palette says. Lines "
+            f"a [link](https://example.com/section-{n}) is inked in the palette's link ink "
+            "(the view has a link handler, which is what makes imscribe ink it). Lines "
             "break at the measure, not at the window's edge.\n"
         )
         parts.append(f"> A quotation in section {n}: set in the dim ink, as a quote is.\n")
@@ -53,7 +54,9 @@ RENDERING_SAMPLE = """# Heading 1 (22 px)
 ###### Heading 6 (italic)
 
 Running text is proportional (Roboto) at the body size, with **bold**, *italic*,
-`inline code` in the monospace face, and a [link](https://example.com).
+`inline code` in the monospace face, and a [link](https://example.com) in the link ink.
+A bare address, https://example.com/bare, is plain text: imscribe does not link one (pptmstr
+patches a private parser to; imfeel does not copy that).
 
 > A quote is set in `text_dim`.
 
@@ -63,12 +66,30 @@ Running text is proportional (Roboto) at the body size, with **bold**, *italic*,
 2. ordered
 
 ```
-a fenced block
+a fenced block without a language
 is monospace, at its own size
+```
+
+```python
+def fenced(x: int) -> int:
+    return x * 2  # a fence with a language is set the same way
+```
+
+```math
+\\int_0^1 x^2 \\, dx = \\tfrac{1}{3}
+```
+
+```mermaid
+flowchart LR
+    a --> b
 ```
 
 | column | role |
 |---|---|
 | prose | paragraphs |
 | code | fences |
+
+The `math` and `mermaid` fences above are shown as code: imfeel does not switch on imscribe's
+formula reader or a figure renderer (pptmstr draws them with its own, outside imscribe's
+default rendering).
 """

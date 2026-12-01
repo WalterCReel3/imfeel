@@ -35,9 +35,6 @@ SCREEN="${WITH_DISPLAY_SCREEN:-1400x1000x24}"
 N="${WITH_DISPLAY_NUMBER:-77}"
 while (exec 3<>"/dev/tcp/127.0.0.1/$((6000 + N))") 2>/dev/null; do N=$((N + 1)); done
 
-HOME_DIR="$(mktemp -d "${TMPDIR:-/tmp}/with-display-home.XXXXXX")"
-trap 'rm -rf "$HOME_DIR"' EXIT
-
 CMD="$(printf '%q ' "$@")"
 exec unshare -rm sh -e -c "
 mount -t tmpfs tmpfs /tmp

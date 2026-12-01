@@ -6,9 +6,60 @@ from imgui_bundle import imgui
 
 from .. import fonts, palette, theme, widgets
 from ..fonts import DEFAULT_RENDERING, Role, em
-from ..palette import COLOUR_ROLES, THEMES, contrast_ratio
+from ..palette import COLOUR_ROLES, THEMES, Palette, contrast_ratio
 from .docs import RENDERING_SAMPLE
 from .state import Demo, hex_label
+
+
+def from_u32(packed: int) -> tuple[float, float, float, float]:
+    """An ImGui `ImU32` (ABGR) as the RGBA the palette module uses."""
+    return (
+        (packed & 0xFF) / 255.0,
+        ((packed >> 8) & 0xFF) / 255.0,
+        ((packed >> 16) & 0xFF) / 255.0,
+        ((packed >> 24) & 0xFF) / 255.0,
+    )
+
+
+def scribe_palette_map(
+    p: Palette,
+) -> list[tuple[str, str, tuple[float, float, float, float]]]:
+    """
+    (imscribe `Palette` field, the imfeel role it comes from, its colour), read off the imscribe
+    palette `imscribe_palette(p)` builds: so the table shows what imscribe is given.
+    """
+    from imscribe import BlockKind
+
+    scribe = fonts.imscribe_palette(p)
+    diff = scribe.diff
+    rows: list[tuple[str, str, int]] = [
+        ("page", "panel", scribe.page),
+        ("ink", "text", scribe.ink),
+        ("rule", "border", scribe.rule),
+        ("highlight", f"focus @ {fonts.SELECTION_ALPHA:g}", scribe.highlight),
+        ("link", "accent", scribe.link),
+    ]
+    for heading in fonts.HEADINGS:
+        kind = BlockKind[f"HEADING_{heading.level}"]
+        rows.append((f"HEADING_{heading.level} ink", "accent", scribe.ink_for(kind)))
+    rows += [
+        ("QUOTE ink", "text_dim", scribe.ink_for(BlockKind.QUOTE)),
+        ("CODE ink", "diff_context", scribe.ink_for(BlockKind.CODE)),
+        ("diff.add", "diff_add", diff.add),
+        ("diff.remove", "diff_remove", diff.remove),
+        ("diff.context", "diff_context", diff.context),
+        ("diff.meta", "text", diff.meta),
+        ("diff.add_fill", f"diff_add @ {fonts.FILL_ALPHA:g}", diff.add_fill),
+        ("diff.remove_fill", f"diff_remove @ {fonts.FILL_ALPHA:g}", diff.remove_fill),
+        ("diff.add_emphasis", f"diff_add @ {fonts.EMPHASIS_ALPHA:g}", diff.add_emphasis),
+        ("diff.remove_emphasis", f"diff_remove @ {fonts.EMPHASIS_ALPHA:g}", diff.remove_emphasis),
+        ("diff.gutter", "text", diff.gutter),
+        ("diff.header", "accent", diff.header),
+        ("diff.header_fill", f"accent @ {fonts.FILL_ALPHA:g}", diff.header_fill),
+        ("diff.warning", "warn", diff.warning),
+        ("diff.current", "accent", diff.current),
+    ]
+    return [(name, source, from_u32(packed)) for name, source, packed in rows]
 
 
 def palette_page(d: Demo) -> None:
@@ -24,27 +75,45 @@ def palette_page(d: Demo) -> None:
         f"name {p.name!r}  is_dark {p.is_dark}  outlined {p.outlined}  "
         f"button_tint {p.button_tint:g}"
     )
+    d.line(f"COLOUR_ROLES: {len(COLOUR_ROLES)} named colour roles")
     for role in COLOUR_ROLES:
         d.swatch(p.colour(role), f"{role:<16}{hex_label(p.colour(role))}")
-    d.shows("palette", "Palette", "COLOUR_ROLES", "rgb", "rgba8", "to_u32", "to_imvec4", "hex_of")
-    if p.extras:
-        imgui.text("extras (app colours that are not roles):")
-        for name, colour in p.extras:
-            d.swatch(colour, f"{name:<16}{hex_label(colour)}")
+    d.shows("palette", "Palette", "COLOUR_ROLES")
+    accent = p.accent
+    swapped = p.with_(name="demo")
+    d.line(
+        f"hex_of(accent) = {palette.hex_of(accent)}; rgb(0x{palette.hex_of(accent)}) -> "
+        f"{palette.hex_of(palette.rgb(int(palette.hex_of(accent), 16)))}; "
+        f"rgba8(255, 128, 0) = {hex_label(palette.rgba8(255, 128, 0))}; "
+        f"to_u32(accent) = 0x{palette.to_u32(accent):08X} (ABGR); "
+        f"to_imvec4(accent) = ({', '.join(f'{v:.2f}' for v in palette.to_imvec4(accent))})"
+    )
+    d.shows("palette", "rgb", "rgba8", "to_u32", "to_imvec4", "hex_of")
+    d.line(
+        f"Palette.with_(name='demo').name = {swapped.name!r}: a palette is replaced, never "
+        f"edited (frozen)"
+    )
+    d.line(f"Palette.extras (app colours that are not roles): {len(p.extras)}")
+    for name, colour in p.extras:
+        d.swatch(colour, f"{name:<16}{hex_label(colour)}")
     d.shows("palette", "with_", "extras")
 
     d.heading("contrast")
     for role in ("text", "text_dim", "hint", "accent", "focus", "warn", "danger"):
-        d.line(f"{role:>9} on panel: {contrast_ratio(p.colour(role), p.panel):5.2f}:1")
-    d.shows("palette", "contrast_ratio", "relative_luminance", "mix", "opaque8", "with_alpha")
+        d.line(f"contrast_ratio({role}, panel) = {contrast_ratio(p.colour(role), p.panel):5.2f}:1")
+    d.shows("palette", "contrast_ratio")
 
     d.heading("themes")
     d.convention(
         "every shipped palette: pptmstr's three (the default is the dark one) and orbital's."
     )
     for name, shipped in THEMES.items():
-        marker = "   <- default" if name == palette.DEFAULT_THEME else ""
-        d.line(f"{name:<22}{shipped.display_name}{marker}")
+        marker = "   <- DEFAULT_THEME" if name == palette.DEFAULT_THEME else ""
+        d.line(f"THEMES[{name!r}] = {shipped.display_name}{marker}")
+    d.line(
+        f"get_theme(DEFAULT_THEME) is DEFAULT_PALETTE: "
+        f"{palette.get_theme(palette.DEFAULT_THEME) is palette.DEFAULT_PALETTE}"
+    )
     d.shows("palette", "THEMES", "DEFAULT_THEME", "DEFAULT_PALETTE", "get_theme")
 
 
@@ -65,7 +134,11 @@ def theme_page(d: Demo) -> None:
         app.palette = THEMES[names[index]]
         app.dirty = True
     d.shows("theme", "apply_style", "style_colours")
-    d.line(f"current_palette().name = {theme.current_palette().name!r}")
+    d.line(
+        f"current_palette().name = {theme.current_palette().name!r}; "
+        f"resolve_palette(None) is {theme.resolve_palette(None).name!r} (the one in force; "
+        "an explicit palette= wins)"
+    )
     d.shows("theme", "current_palette", "use_palette", "resolve_palette")
 
     d.heading("explicit palette= and use_palette")
@@ -88,7 +161,8 @@ def theme_page(d: Demo) -> None:
 
     d.heading("ImGuiStyle metrics (ems)")
     d.convention(
-        "every size is an em of the UI font, converted at apply_style's scale; at scale 1 and a "
+        "StyleMetrics (theme.METRICS): every size is an em of the UI font, converted at "
+        "apply_style's scale; at scale 1 and a "
         "16 px font they are pptmstr's pixels. Borders are pixels: a hairline stays one. A "
         "high-contrast palette (outlined) keeps a 1 px outline on frames and popups and a 2 px "
         "child border."
@@ -124,6 +198,16 @@ def theme_page(d: Demo) -> None:
     d.line(f"keyboard navigation bits in io.config_flags: {nav} (apply_style never sets them)")
     d.shows("theme", "METRICS", "StyleMetrics", "MODAL_DIM")
 
+    d.heading("ImGuiStyle colours (style_colours)")
+    d.convention(
+        "every Col_ slot apply_style sets, as the colour it gets: roles by name, the translucent "
+        "ones (with_alpha) over the pane behind them. Nothing is left at Dear ImGui's default."
+    )
+    for col, colour in theme.style_colours(p):
+        d.swatch(colour, f"{col.name:<24}{hex_label(colour)}")
+    d.shows("theme", "style_colours")
+    d.shows("palette", "with_alpha")
+
 
 def rendering_page(d: Demo) -> None:
     app = d.app
@@ -136,14 +220,17 @@ def rendering_page(d: Demo) -> None:
     )
     loaded = app.fonts
     d.line(
-        f"load_fonts(): body {loaded is not None and loaded.body is not None}   "
-        f"bold {loaded is not None and loaded.bold is not None}   "
-        f"imscribe ready {loaded is not None and loaded.typeset}"
+        f"load_fonts() = load_ui_fonts() + load_typeset_fonts(BOLD_FILE): "
+        f"Fonts(body {loaded is not None and loaded.body is not None}, "
+        f"bold {loaded is not None and loaded.bold is not None}, "
+        f"imscribe ready {loaded is not None and loaded.typeset}); "
+        f"BOLD_FILE = {fonts.BOLD_FILE.name}"
     )
     cfg = DEFAULT_RENDERING
     d.line(
-        f"body {cfg.live_body_px:g} px   align {cfg.align}   spacing {cfg.spacing}   "
-        f"family {fonts.PROSE_FAMILY}"
+        f"DEFAULT_RENDERING = RenderingConfig(body {cfg.live_body_px:g} px, align {cfg.align}, "
+        f"spacing {cfg.spacing}); PROSE_FAMILY = {fonts.PROSE_FAMILY}; imscribe_theme(cfg) is "
+        f"the Theme every view below is set with"
     )
     d.shows(
         "fonts",
@@ -155,11 +242,16 @@ def rendering_page(d: Demo) -> None:
         "Fonts",
         "PROSE_FAMILY",
     )
-    imgui.text("role          family  step  px  pitch")
+    d.line(
+        "ROLE_DEFAULTS: a Role (what the text is for) has a RoleStyle (Slot: which family, and a "
+        "step over the body); role_px(role, cfg) is its size; role_pitch(role, cfg) is "
+        "LEADING[role] times that, in whole pixels."
+    )
+    d.text("role          family  step  px  pitch")
     for role in Role:
         style = cfg.style(role)
         pitch = f"{fonts.role_pitch(role, cfg):g}" if role in fonts.LEADING else "-"
-        imgui.text(
+        d.text(
             f"{role.value:<13} {style.slot.value[:5]:<7} {style.step:+d}    "
             f"{fonts.role_px(role, cfg):<3g} {pitch}"
         )
@@ -172,12 +264,19 @@ def rendering_page(d: Demo) -> None:
         "LEADING",
         "role_px",
         "role_pitch",
-        "SIZE_STEPS",
-        "TEXT_SCALES",
     )
-    imgui.text("heading  scale  px  air above/below  face")
+    d.constants("fonts", ("SIZE_STEPS", "TEXT_SCALES"))
+    scales = ", ".join(
+        f"{scale:g} -> {fonts.UI_FONT_PX * scale:g} px" for scale in fonts.TEXT_SCALES
+    )
+    d.line(f"TEXT_SCALES at the {fonts.UI_FONT_PX:g} px UI font: {scales}")
+    d.line(
+        "HEADINGS: a Heading has a level, a scale (of the heading role's px), air above and below "
+        "(ems of its own size) and a face; heading_px(heading, cfg) is its size."
+    )
+    d.text("heading  scale  px  air above/below  face")
     for heading in fonts.HEADINGS:
-        imgui.text(
+        d.text(
             f"{heading.level}        {heading.scale:<6.4g} {fonts.heading_px(heading, cfg):<3g} "
             f"{heading.above:g}/{heading.below:<8g} {heading.face}"
         )
@@ -195,6 +294,23 @@ def rendering_page(d: Demo) -> None:
         ),
     )
     d.line(f"em(1) at this font = {em(1.0):g} px; em(1.75) = {em(1.75):g} px")
-    d.shows("fonts", "em", "imscribe_theme", "imscribe_palette", "BOLD_FILE")
+    d.shows("fonts", "em", "imscribe_theme", "BOLD_FILE")
+    d.heading("palette map (imscribe_palette)")
+    d.convention(
+        "imscribe's Palette from imfeel's, role for role (pptmstr's themes.build_palette): the "
+        "value is read off the imscribe Palette built for the palette in force, not typed here."
+    )
+    for field_name, source, colour in scribe_palette_map(d.palette):
+        d.swatch(colour, f"{field_name:<24}{source:<26}{hex_label(colour)}")
+    d.shows("fonts", "imscribe_palette")
+
     d.heading("sample")
+    d.convention(
+        "one document with every block: h1 to h6, paragraph, bullet and ordered lists, quote, "
+        "inline code, fences with and without a language, a table, a link, a bare address, and "
+        "the math and mermaid fences (shown as code: imfeel does not switch on formulas or "
+        "figures)."
+    )
     d.draw_document("sample", RENDERING_SAMPLE)
+    if d.app.followed:
+        d.line(f"link followed (nothing is opened): {d.app.followed}")

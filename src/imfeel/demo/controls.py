@@ -88,7 +88,7 @@ def buttons(d: Demo) -> None:
     d.shows("widgets", "button")
     _states_row(d, "button", b.rest, b.hovered, b.active)
     d.line(
-        f"specimens: rest {hex_label(b.rest)}  hover {hex_label(b.hovered)}  "
+        f"button_colours(palette): rest {hex_label(b.rest)}  hover {hex_label(b.hovered)}  "
         f"held {hex_label(b.active)}"
     )
     imgui.begin_disabled()
@@ -182,7 +182,7 @@ def links(d: Demo) -> None:
     imgui.end_disabled()
     imgui.same_line()
     imgui.text_colored(to_imvec4(p.text_dim), "own ink, no underline")
-    imgui.text("Specimens of each state:")
+    d.text("link_inks(palette), a specimen of each state:")
     for label, ink in (
         ("rest", inks.rest),
         ("hovered", inks.hovered),
@@ -230,7 +230,7 @@ def sections(d: Demo) -> None:
             "The explanation is behind a question mark, so the line it explains stays one row.",
         ],
     )
-    d.shows("widgets", "help_mark", "help_showing", "help_mark_width", "printable")
+    d.shows("widgets", "help_mark", "help_showing", "help_mark_width")
     d.line(
         f"help_mark_width() = {widgets.help_mark_width():g} px; "
         f"help_showing(): {widgets.help_showing()}"
@@ -242,7 +242,8 @@ def sections(d: Demo) -> None:
         "the style a modal form is drawn under: looser spacing, an edge in proportion, one "
         "surface, "
         "and every field a 'well' that moves toward the accent when hovered. The preview below is "
-        "drawn under it inside a child; the button opens a real modal."
+        "drawn under it inside a child; the button opens a real modal whose body is "
+        "begin_dialog_body."
     )
     imgui.begin_child("##dialog-preview", imgui.ImVec2(0.0, em(13.0)), imgui.ChildFlags_.borders)
     with widgets.dialog_style():
@@ -268,6 +269,7 @@ def sections(d: Demo) -> None:
         "dialog_group",
         "begin_dialog_body",
         "dialog_body_room",
+        "printable",
     )
     if widgets.button("Open the modal"):
         imgui.open_popup("Demo dialog")
@@ -296,6 +298,14 @@ def sections(d: Demo) -> None:
         f"held {hex_label(w.active)}"
     )
     d.shows("palette", "well_colours")
+    d.line(
+        "dialog_body_room(work_height=700, top=40, padding=8, footer=34, floor=80) = "
+        f"{widgets.dialog_body_room(700.0, 40.0, 8.0, 34.0, 80.0):g} px: what a modal's "
+        "begin_dialog_body may be tall, so its buttons stay on the display"
+    )
+    d.line(
+        f"printable('a\\x00b') = {widgets.printable(chr(97) + chr(0) + chr(98))!r}  (U+0000 shown)"
+    )
     d.constants("palette", ("WELL_HOVERED", "WELL_ACTIVE"))
 
 

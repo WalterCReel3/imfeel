@@ -176,7 +176,7 @@ PAGES: tuple[Page, ...] = (
         "Shortcuts",
         "center",
         shortcuts_page,
-        _shows("shortcuts", "shortcut", "Scope", "copy_shortcut", "KeyChord", "escape_closes"),
+        _shows("shortcuts", "shortcut", "Scope", "copy_shortcut", "escape_closes"),
     ),
     Page(
         "palette",
@@ -195,10 +195,6 @@ PAGES: tuple[Page, ...] = (
             "with_",
             "extras",
             "contrast_ratio",
-            "relative_luminance",
-            "mix",
-            "opaque8",
-            "with_alpha",
             "THEMES",
             "DEFAULT_THEME",
             "DEFAULT_PALETTE",
@@ -220,7 +216,8 @@ PAGES: tuple[Page, ...] = (
             "METRICS",
             "StyleMetrics",
             "MODAL_DIM",
-        ),
+        )
+        | _shows("palette", "with_alpha"),
     ),
     Page(
         "rendering",

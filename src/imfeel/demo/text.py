@@ -38,7 +38,8 @@ def text_and_fields(d: Demo) -> None:
         "a (?) "
         "when it has help, so the layout below never depends on the text (the composer's "
         "state line "
-        "used to shift the box under it while typing). QUIET text_dim, WARN warn, DANGER danger; "
+        "used to shift the box under it while typing). Tone.QUIET text_dim, WARN warn, DANGER "
+        "danger; "
         "LOUD is a band of danger with a bar at its leading edge, for one alarm and nothing else."
     )
     extras.notice("QUIET: a caption in the dim ink.")
@@ -65,7 +66,10 @@ def text_and_fields(d: Demo) -> None:
     room = em(s.width_ems)
     text = "A task that is a whole paragraph, with\nline breaks in it, flattened to one row."
     imgui.text(extras.ellipsis(text, room))
-    d.line(f"ellipsis(text, {room:g} px)")
+    d.line(
+        f"ellipsis(text, {room:g} px) = ellipsis_by(flat_line(text), {room:g}, measure); "
+        f"flat_line(text) = {extras.flat_line(text)!r}"
+    )
     d.shows("extras", "ellipsis", "ellipsis_by", "flat_line")
     _, s.chars = imgui.slider_int("path chars", s.chars, 10, 60)
     imgui.text(extras.path_tail("/home/wreel/.pptmstr/worktrees/imfeel/feat-foundation", s.chars))
@@ -98,7 +102,10 @@ def text_and_fields(d: Demo) -> None:
         s.sent.append(s.draft)
         s.draft = ""
     last = extras.ellipsis(s.sent[-1], em(18.0)) if s.sent else "-"
-    d.line(f"sent: {len(s.sent)}   last: {last}")
+    d.line(
+        f"sent: {len(s.sent)}   last: {last}   wants_send(submitted, clicked, draft) is false "
+        f"for a blank draft: {extras.wants_send(True, False, '  ')}"
+    )
     d.shows("extras", "multiline_input", "Revert", "wants_send")
     d.constants("extras", ("MULTILINE_HEIGHT_EMS", "MULTILINE_CAPTION", "CTRL_ENTER_SUBMITS"))
 
@@ -116,5 +123,8 @@ def text_and_fields(d: Demo) -> None:
                 s.menu_picks.append(item)
         imgui.end_popup()
     d.shows("extras", "begin_context_menu")
-    d.line(f"picked: {', '.join(s.menu_picks[-4:]) or '-'}")
+    d.line(
+        f"picked: {', '.join(s.menu_picks[-4:]) or '-'}   over_window() (the pointer is over "
+        f"this window or a child): {extras.over_window()}"
+    )
     imgui.text_colored(to_imvec4(p.text_dim), "")
