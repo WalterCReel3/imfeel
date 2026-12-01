@@ -237,7 +237,8 @@ def combo_page(d: Demo) -> None:
         "contrast_ratio, compositing translucent fills on the surface behind as Dear ImGui "
         "does, and found a selected item 1.12:1 against its popup in pptmstr light and 1.01:1 "
         "against the hover in plain. header_colours(palette) now gives the selected fill (the "
-        "palette's selection, stepped toward the text colour only where it must), the hover "
+        "palette's selection, stepped only where it must: toward the text colour in a dark theme, "
+        "toward the accent in a light one), the hover "
         "and the held fill; values.combo adds the focus bar and an outlined popup. A selected "
         "combo item and a selected list_view row use the same header fill and the same bar."
     )

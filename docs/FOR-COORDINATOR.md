@@ -45,7 +45,7 @@ Adoption is opt-in and can be done one component at a time; raw `imgui` stays us
 | a docked or plain window with no key scrolling (the transcript, board, digest, detail panes are `begin_child`s of one) | `scroll.scroll_window()` at the end of the window's body, plus `SCROLL_WINDOW_FLAGS` at `begin` | Up/Down/PageUp/PageDown/Home/End, drag-edge, optional follow-tail, never navigation; a nested `scroll_area` or imscribe view keeps its keys while it can scroll. A function, not a context manager. See below |
 | `imgui.slider_*` / `drag_*` / `combo` | `values.slider_float`, `slider_int`, `drag_float`, `drag_int`, `vslider_*`, `combo` | arrow keys step a hovered or last-clicked control with navigation off; Shift coarse, Ctrl fine; `combo` returns `changed` only for a different item |
 | `ui/typeset/gate.py` formula handling | `fonts.read_markdown`, `FORMULA_*`, `formula_scale` | imfeel adopts pptmstr's scale and line limit and reads `$...$` inline too (pptmstr leaves it text); pptmstr's private-parser patches are not copied |
-| selected row / combo item fill (`Col_.header`) | `palette.header_colours` | pptmstr dark, high contrast and cyberpunk unchanged; light's selected fill goes `D3E2F7` to `A5B1C3`, plain's `5C4D3A` to `695C4A` (see DEFAULTS 11.5) |
+| selected row / combo item fill (`Col_.header`) | `palette.header_colours` | pptmstr dark, high contrast and cyberpunk unchanged; light's selected fill goes `D3E2F7` to `C1D8EF` (toward `accent`, the operator's choice `dq-e965b5a8f8d3`), plain's `5C4D3A` to `695C4A` (see DEFAULTS 11.5) |
 
 **What pptmstr needs to adopt `scroll_window` and the value controls** (each a read of this tree, not a change to pptmstr):
 
@@ -69,6 +69,12 @@ Differences pptmstr would see on adoption, all stated in DECISIONS: dark's scrol
 
 Listed so they are not mistaken for done: `scroll_window` cannot apply window padding (a window reads it in `begin`; hello_imgui has no per-window field) and neither it nor `scroll_area` has a horizontal drag-edge; the wheel opt-in on a value control (`wheel=True`) also scrolls the enclosing window; there is no checkbox wrapper (nothing to step); `Selection` is index-based (no stable ids across insert and delete); `list_view` has no row activation (double-click or Enter); `scale` in `apply_style` multiplies metrics but not fonts; the wheel packaging of `assets/` is untried; the standalone `follow_tail()` function still lets the scrollbar fight it (only `scroll_area(follow_tail=True)` was fixed). Not driven with a real pointer, keyboard or display in round two: see `docs/DECISIONS.md` ("What was not verified in round two"). (`help_mark` now closes through `escape_closes()`, commit `b99964d`; this file earlier listed it as a follow-up.)
 
+**Known, untested gap (from `r2-fix-popup`):** `scroll._service` still computes `here` for the wheel in follow-tail while a popup is open, so a wheel over an open popup may disengage follow-tail. The key guard (`_popup_above`, private) does not cover it, and no test does. Also, the guard is exercised only with a combo popup, not a context menu, modal or tooltip.
+
+**The real cause of the popup bug** (found by `r2-fix-popup`; the gate's guess was wrong): the window took the keys and scrolled, which clipped the combo out of view, so `begin_combo` returned false and the popup closed. It was not `wheels_here` counting the popup as part of the window's hierarchy.
+
+**False green in round two's first formula check:** `r2-fix-demo` (`df77973`) found that the demo's math fence and `scripts/display/formula.py` used `\tfrac`, which imtypeset refuses, so round two's first formula check was a false green; both now use `\frac`.
+
 ## Open decisions for the operator
 
 None blocks landing either branch; each has a default already in the code, named here. Detail and reasons are in `docs/DECISIONS.md`. 
@@ -90,6 +96,7 @@ None blocks landing either branch; each has a default already in the code, named
 5. **orbital**: its fill-in roles are a proposal; its metrics (7 x 4 padding, 12 px scrollbar) are not applied, so adoption needs a metrics parameter.
 6. **Row height 1.75 em and the selected-row look** are a proposal, implemented.
 7. **Vendored Inconsolata Bold** (OFL, licence beside it) versus a proportional bold in code.
-8. **The light and plain selected fills** (`A5B1C3`, `695C4A`) changed so a selected combo item and row are visible; they are measured, not judged by eye. Accept, or step toward `accent` instead (`87B6D5` for light).
+8. **The light and plain selected fills** (`C1D8EF`, `695C4A`) changed so a selected combo item and row are visible; they are measured, not judged by eye. Light's was `A5B1C3` for a while (toward `text`, 1.85:1 on the popup, darker than the hover); the operator answered `dq-e965b5a8f8d3` "Let's go with the lighter fill" and it is now `C1D8EF` (toward `accent`).
+   - **Light themes no longer have the selected-versus-hovered contrast floor.** A fill lighter than the hover cannot be at least 1.25 from the surfaces and also 1.25 from the hover (that needs 1.56:1; a light hover is about 1.5). `theme.combo_contrasts` floors that pair only where `is_dark`. Selected versus hovered is now 1.03 to 1.18 in pptmstr light, told apart by hue and by the selected row's focus bar. Its DEFAULTS 11.5 entry, quoted: "**Not floored for a light theme: selected against hovered is 1.03 to 1.18, not `APART_FLOOR` 1.25.** A light hover is only about 1.5:1 off its surfaces, and a fill that is 1.25 off them and 1.25 off the hover and lighter than the hover would need 1.56:1, so the three cannot all hold; the lighter fill was chosen and the third floor dropped for light themes." Accept, or restore the floor and give up "lighter than hover".
 9. **The combo floors** are "no worse than pptmstr", not a comfort guarantee.
 10. **The wheel opt-in also scrolls the window**: accepted with the decision above; a fix needs a way to cancel Dear ImGui's wheel scroll at `NewFrame`.
