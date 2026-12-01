@@ -902,6 +902,9 @@ roles stay out of scope.
   `FORMULA_AIR = 0.5`, `FORMULA_AIR_PER_SCALE = 0.25`; `$...$` in prose is **text**.
   A ```` ```mermaid ```` fence is a figure once settled (`figure_host.py`, needs
   a render process): **out of scope for imfeel's first cut** (note only).
+  **Round two supersedes this for imfeel** (section 11.3): imfeel adopts those four numbers
+  and reads `$...$` as an inline formula too, because the operator asked for formulas to
+  render ("the LaTeX doesn't seem to be rendering"). Mermaid stays code.
 - Label helpers: `views.label(text, *, weight=Weight.BOLD, colour=None, size=None)`;
   `views.font(weight, size)` context pushes `imfont(weight)` at
   `pushed(px(LABEL) if size is None else size)`. "A native line has one font and
@@ -916,8 +919,9 @@ bullet and ordered list, quote, inline code, fenced code with and without a
 language, table, a link, a bare URL, a `math` fence (if `ui` can draw it), a
 `mermaid` fence (shown as code if no renderer).
 
-*As built (verified in a screenshot of the demo's `rendering` window):* imscribe, which
-imfeel does not give a formula reader or a figure renderer, sets the `math` and `mermaid`
+*As built in round one (verified in a screenshot of the demo's `rendering` window; **the
+`math` part is superseded by round two, section 11.3: the `math` fence is now typeset**):* imscribe, which
+imfeel gave no formula reader or figure renderer in round one, set the `math` and `mermaid`
 fences as code blocks, and does **not** link a bare `http(s)://` address (pptmstr patches
 a private parser for that; imfeel does not copy it). The sample prints both as such and
 says so. A link is inked in the palette's link ink only because the view is made with an
@@ -1008,3 +1012,241 @@ demo); where imfeel differs from this document, the code is right and this says 
 | section 5.9 `allow_tab_input` | `extras.multiline_input(allow_tab=True)` | adopted as a switch; still unverified against the operator's intent |
 | section 9 item 1 vendor the bold font | `src/imfeel/assets/fonts/Inconsolata-Bold.ttf` + `OFL.txt` | vendored |
 
+---
+
+## 11. Round two: additions
+
+Added by task `r2-docs` from the code at commit `4cc0858` and the board results of `r2-scroll-window`,
+`r2-demo-panes`, `r2-math2`, `r2-values2`, `r2-combo`, `r2-exports`, `r2-demo-imscribe` and
+`r2-demo-controls`. Where a value is imfeel's own choice and not pptmstr's it says so; nothing here
+was looked at on a real display (every screenshot and display check is Xvfb under llvmpipe, input
+injected through `io`).
+
+### 11.1 `scroll_window()` (imfeel's, no pptmstr source)
+
+`scroll.scroll_window(*, follow_tail=False, keys=True, drag_scroll=True) -> ScrollArea`, called **once at
+the end of the body** of any window (a docked hello_imgui pane, a plain `imgui.begin` window). It runs the
+same `_service` that `scroll_area` runs, on the current window, so the two cannot drift: Up/Down one text
+line (`get_text_line_height_with_spacing`), PageUp/PageDown the inner height less
+`PAGE_OVERLAP_LINES` (1) line, Home/End the ends, routed with `imgui.shortcut` when the window is hovered
+(`wheels_here`) or focused, hovered winning; never navigation; a text field being typed in keeps its keys;
+drag past the edge at `edge_scroll`'s rate (`EDGE_BASE_SPEED` 120 + `EDGE_GAIN` 10 per px, at most
+`EDGE_MAX_SPEED` 1500, times `min(delta_time, EDGE_MAX_FRAME_S)` 0.1); optional follow-tail.
+A nested `scroll_area` or imscribe view under the pointer that can scroll keeps its keys; one with nothing
+to scroll hands them to the window. A vertical slider or combo (`values`) keeps Up/Down against the
+window (the item owns the route).
+
+- **A function, not a context manager** (DECISIONS, round two): a docked pane's `begin`/`end` belong to
+  hello_imgui, and the work is all after the content.
+- **`SCROLL_WINDOW_FLAGS`** (`WindowFlags_.always_vertical_scrollbar`, 16384) is the scrollbar policy of I3
+  for a window. A window reads its flags in `begin`, before `scroll_window` can run, so the caller passes it
+  (`DockableWindow.imgui_window_flags = SCROLL_WINDOW_FLAGS`, or `imgui.begin(name, None, flags | ...)`).
+- A collapsed or clipped window (`skip_items`) is left alone and the returned `ScrollArea` has
+  `visible == False`.
+- The demo's every page window gets it from one place, `demo.app.draw_page`, and the flag from
+  `build_runner`; `tests/test_demo.py` fails if a page window is drawn without it, docked or `--window`.
+
+### 11.2 Window padding for `scroll_area` (closes the gap in FOR-COORDINATOR)
+
+`scroll_area(..., padding=(x, y))`, **in ems** (I9; whole pixels through `fonts.em`), pushes
+`StyleVar_.window_padding` around `begin_child` and sets `ChildFlags_.always_use_window_padding`, so a
+borderless child has a margin either side of its content. Source: pptmstr `ui/transcript_pane.py:_begin_log`
+pushes `window_padding = (margin_px(text_px), 0.0)` and passes `ChildFlags_.always_use_window_padding`
+(`margin_px` is at `ui/transcript_pane.py:margin_px`); the scrollbar sits outside the padding, so with the
+bar shown the right margin is between the text and the bar. `None` (default) is `begin_child` as it was.
+**Does not fit `scroll_window`:** a window reads its padding in `begin`, before the body runs, and hello_imgui
+has no per-window padding field on `DockableWindow`; a plain window can push `window_padding` around its
+`begin`. Documented in `scroll_window`'s docstring.
+
+### 11.3 Formulas on by default (supersedes 6.6's "`$...$` is text" and 6.7's "math as code")
+
+Cited: pptmstr `ui/typeset/views.py` `FORMULA_SCALE = 2.0` (l.1533), `FORMULA_LINES = 5.0` (l.1541),
+`FORMULA_AIR = 0.5` (l.1551), `FORMULA_AIR_PER_SCALE = 0.25` (l.1558), `_SCALE_STEPS = 8` (l.1583),
+`formula_scale(size, measure)` (l.1591, same arithmetic) and `formula_style` (l.1566); read in this tree, the
+numbers also in 6.6 above.
+
+| imfeel | value | what |
+|---|---|---|
+| `fonts.FORMULA_SCALE` | 2.0 | a display formula's scale over its text |
+| `fonts.FORMULA_LINES` | 5.0 | the most lines of its paragraph style a display formula may be tall; a taller one is stepped down |
+| `fonts.FORMULA_AIR` | 0.5 | space above and below at scale 1, in lines |
+| `fonts.FORMULA_AIR_PER_SCALE` | 0.25 | lines gained for each step of scale over 1 |
+| `fonts.FORMULA_SCALE_STEPS` | 8 | the scale is rounded down to eighths, never below 1 |
+
+`fonts.formula_scale((width, height, line), measure=None)` is pptmstr's arithmetic. `fonts.read_markdown(
+source, theme, *, measure=None, reader=None, references=True)` is `parse_markdown(..., math=True)` on
+`math_fences_as_display(source)` (a top-level ```` ```math ```` fence rewritten to a `$$` block line for line,
+because imscribe's reader leaves a math fence as a code block), then each display formula's run scale and
+style air set as pptmstr does. `$...$` **inline is on**, unlike pptmstr, where it is text (operator's request;
+DECISIONS). `fonts.math_ready()` says the math face is in the atlas; `Fonts.math` records it. **Not copied:**
+pptmstr's private-parser reader patches (FOR-COORDINATOR). Mermaid: **code**, neither imscribe nor imtypeset
+has a renderer (pptmstr's is an optional extra and a render process). The formula scale is fixed when
+`read_markdown` is called: a pane resized later keeps it (not demonstrated by a resize).
+Measured (`scripts/display/formula.py`, real runner, Xvfb; figures from the `r2-math2` result, the script re-run by later tasks without a FAIL): a three-formula document is 135 px tall with
+formulas read at scale 1 and 245 px at imfeel's scale 2 (110 px more than two lines), with 0 replaced
+characters; set as code with the reader off it is 256 px.
+
+### 11.4 Value controls (imfeel's choices; not pptmstr's)
+
+`values.slider_float`, `slider_int`, `drag_float`, `drag_int`, `vslider_float`, `vslider_int` (imgui's
+signature plus keyword-only `step=` and `wheel=`, returning `(changed, value)`), `combo`, and
+`key_step(axis, *, wheel=False)`, the helper they call. The cause was verified: a hovered plain
+`imgui.slider_float` ignores Left/Right with navigation off
+(`tests/test_values.py::test_plain_imgui_slider_ignores_arrows_with_nav_off`; the real-runner script fails 6
+of 8 checks with plain sliders).
+
+| default | value | note |
+|---|---|---|
+| who gets the keys | the hovered control, else the last one clicked in the window (until a click elsewhere); hover wins; the window must be focused | state in the root window's storage, keyed by the item id |
+| keys | Left/Right (Up/Down for a vertical slider or a combo; Right and Up raise; a combo's Down is the next item) | routed with `imgui.internal.shortcut` **owned by the item**, `route_global | route_over_focused`, repeat |
+| slider step | `SLIDER_STEPS` = 100 per range (int: rounded, at least 1) | chosen: about a hundred taps end to end; imgui's own nav step would be 1000 |
+| drag step | its `v_speed` (int: rounded, at least 1) | one pixel of dragging |
+| Shift | `COARSE` = 10 steps | |
+| Ctrl | `FINE` = 0.1 step (an int never below 1) | |
+| clamp | to the range; an unbounded drag (`min >= max`) has no ends | |
+| nothing steps | while a text field wants the keyboard, while the control is being dragged, while disabled | |
+| wheel | `wheel=False`: a hovered control does not take the wheel; `wheel=True` steps by it (Shift x10, Ctrl x0.1) and **the enclosing window also scrolls** (Dear ImGui applies the wheel at `NewFrame`) | settled by the operator, DECISIONS |
+| checkbox | not wrapped: a hovered checkbox ignores Space, Enter and the arrows with navigation off (measured) | Space not activating is `safe_button`'s policy |
+
+The route is item-owned, not window-owned as `shortcuts.shortcut` is: a vertical slider in a `scroll_area` or
+`scroll_window` takes Up/Down and the area does not also scroll
+(`tests/test_values.py`, `tests/test_scroll_window.py`). Held-key repeat needs the route and not
+`set_key_owner` (which persists on a held key). *Basis: measured headless and on the real runner under Xvfb;
+the wheel limit is stated from Dear ImGui's frame order, only the headless wheel test ran.*
+
+### 11.5 Combo colours: the audit and what changed (imfeel's, compared with pptmstr's)
+
+The operator said the combo's colour selection "might need some work" and not what. The audit measures every
+pair with `palette.contrast_ratio` from what `apply_style` sets (`theme.combo_contrasts(palette)`, which
+composites a translucent fill on the surface behind as Dear ImGui draws it); `scripts/combo_audit.py` prints
+this table and exits non-zero on a pair under its floor. pptmstr's combos (settings dialog `begin_combo` +
+`selectable`, launcher `imgui.combo`) use `Col_.header` / `header_hovered` with no bar and no popup border
+(read, by the `r2-combo` builder; not run).
+
+**Found (before the fixes):** a selected item against its popup was 1.12:1 in pptmstr light, 1.27 dark, 1.36
+cyberpunk, 1.56 plain, 2.54 high contrast; selected against hovered was 1.01:1 in plain (orbital's derived
+selection and the accent hover share a luminance), 1.31 light, 1.29 HC, 1.41 dark; Dear ImGui draws a
+hovered selected item as hovered only, so the selected fill vanished under the pointer (a `list_view` row
+survives that through its focus bar; a combo item had none); orbital's field fill (`dock_well = panel_alt`,
+imfeel's round-one proposal) was 1.05:1 on a cyberpunk pane; the popup against its pane was 1.05 to 1.17
+everywhere with no border. Informational, **not** fixed (pptmstr's own values): a held item against a hovered
+one is 1.03 dark and 1.00 HC, told apart by hue only. Text on every fill is at least 4.5:1 (5.1 worst).
+
+**Changed:** `palette.header_colours(p) -> HeaderColours(selected, hovered, active)`, used by
+`theme.style_colours` for `Col_.header` / `_hovered` / `_active`: hovered `accent` at 0.28 and held `focus`
+at 0.35 (pptmstr's, unchanged); selected is the palette's `selection` unchanged where it clears the floors,
+otherwise the least 0.1% step of it toward `text` that does. So pptmstr dark, high contrast and cyberpunk are
+byte-identical to before; **pptmstr light's selected fill goes `D3E2F7` to `A5B1C3`, plain's `5C4D3A` to
+`695C4A`** (a taste call, reversible in one word: stepping toward `accent` gives `87B6D5` for light). Because
+it is the same `Col_.header`, a `list_view` selected row changes with it, which is what makes a selected combo
+item and a selected row the same thing. `palette._orbital`: `dock_well` is `panel_alt` stepped toward `text`
+until `FRAME_FLOOR` on `bg` and `panel` (cyberpunk `0F1720` to `151E27`). `values.combo(label, current, items,
+flags=0, *, wheel=False, palette=None) -> (changed, index)` outlines its popup 1 px in `border` in every theme
+(a style var around `begin_combo` only; the global `popup_border_size` stays 0, pptmstr's) and draws the 3 px
+(`ROW_EDGE_BAR_EMS`) `focus` bar on the selected item, which survives the hover; `changed` is True only for a
+**different** item (the settings dialog's convention; `imgui.combo` also reports a click on the current one).
+
+Floors (imfeel's choice; **calibrated so pptmstr's dark theme passes, so "no worse than pptmstr" and not a
+comfort guarantee**): `FRAME_FLOOR` 1.12, `SELECTED_FLOOR` 1.25, `HOVERED_FLOOR` 1.40, `APART_FLOOR` 1.25,
+`TEXT_FLOOR` 4.5, `BAR_FLOOR` 3.0 (bar on the popup), `BAR_ON_FILL_FLOOR` 2.5 (bar on the selected fill; 2.5
+and not 3 because plain's amber focus cannot reach 3 on a fill that must also stay off the blue hover: 2.84),
+frame hovered 1.25, arrow button 1.1, popup border 1.3.
+
+Audit (floor, then each theme; `-` is reported only):
+
+| pair | floor | pptmstr | pptmstr_light | pptmstr_high_contrast | cyberpunk | plain |
+|---|---|---|---|---|---|---|
+| frame rest / window | 1.12 | 1.23 | 1.17 | 1.21 | 1.18 | 1.30 |
+| frame rest / pane | 1.12 | 1.14 | 1.27 | 1.21 | 1.13 | 1.12 |
+| frame hovered / worst surface | 1.25 | 1.41 | 1.28 | 1.36 | 1.41 | 1.33 |
+| frame hovered / frame rest (hue differs) | - | 1.15 | 1.02 | 1.13 | 1.19 | 1.03 |
+| arrow button / frame | 1.10 | 1.43 | 1.53 | 1.42 | 1.14 | 1.13 |
+| text / arrow button | 4.50 | 6.54 | 8.10 | 12.30 | 10.71 | 8.58 |
+| text / frame | 4.50 | 9.35 | 12.38 | 17.40 | 12.21 | 9.67 |
+| text / frame hovered | 4.50 | 7.47 | 11.23 | 15.45 | 9.37 | 8.19 |
+| popup / window (the combo outlines its popup) | - | 1.17 | 1.07 | 1.10 | 1.10 | 1.26 |
+| popup / pane (the combo outlines its popup) | - | 1.09 | 1.17 | 1.10 | 1.05 | 1.09 |
+| popup border / popup | 1.30 | 1.32 | 1.42 | 19.03 | 1.41 | 1.42 |
+| selected item / worst surface | 1.25 | 1.27 | 1.85 | 2.54 | 1.36 | 1.95 |
+| hovered item / worst surface | 1.40 | 1.80 | 1.47 | 1.83 | 1.95 | 1.54 |
+| held item / worst surface | 1.40 | 1.86 | 1.79 | 1.82 | 1.62 | 1.90 |
+| selected item / hovered item | 1.25 | 1.30 | 1.26 | 1.29 | 1.37 | 1.27 |
+| held item / hovered item (hue differs) | - | 1.03 | 1.21 | 1.00 | 1.20 | 1.24 |
+| text / selected item | 4.50 | 7.72 | 7.25 | 7.50 | 9.64 | 5.11 |
+| text / hovered item | 4.50 | 5.46 | 9.12 | 9.71 | 6.61 | 6.47 |
+| text / held item | 4.50 | 5.29 | 7.52 | 9.94 | 8.07 | 5.24 |
+| edge bar (focus) / popup | 3.00 | 5.75 | 6.12 | 7.79 | 5.49 | 5.55 |
+| edge bar (focus) / selected item | 2.50 | 4.52 | 3.30 | 3.07 | 4.04 | 2.84 |
+
+| selected fill | pptmstr | pptmstr_light | pptmstr_high_contrast | cyberpunk | plain |
+|---|---|---|---|---|---|
+| palette `selection` | `2B3550` | `D3E2F7` | `0050B3` | `4F1D3C` | `5C4D3A` |
+| `header` after `header_colours` | `2B3550` | `A5B1C3` | `0050B3` | `4F1D3C` | `695C4A` |
+| `selection` on the popup, before | 1.27 | 1.12 | 2.54 | 1.36 | 1.56 |
+| a `list_view` selected row on its pane (same fill, same bar) | 1.38 | 2.17 | 2.80 | 1.43 | 2.13 |
+| a hovered `list_view` row on its pane | 1.81 | 1.51 | 1.83 | 1.95 | 1.57 |
+
+*Basis: computed by `scripts/combo_audit.py` (run by the `r2-combo` builder, table copied from its output);
+asserted in `tests/test_combo.py` for all five themes. The light and plain selected fills were measured and
+viewed only in the demo's `combo` window (plain's pictured); whether `A5B1C3` is too heavy for a light
+theme's selected row is for the operator's eye.*
+
+### 11.6 imscribe: what the demo uses, and what it cannot show
+
+imscribe 0.2.0 has 102 public names (`imscribe.__all__`). The demo (windows `imscribe markdown`, `imscribe
+stream`, `imscribe diff`, `imscribe find`) draws **36** of them; the other **66** are listed in
+`imfeel.demo.imscribe_docs.NOT_SHOWN` with a reason, and `tests/test_demo.py` fails if a name is neither
+(it also fails if a name is both, or a listed name leaves `__all__`). Each shown name is declared by a page,
+drawn, and appears in the text that page labels.
+
+Shown (page: names): **markdown**: `TypesetView`, `Theme`, `Palette`, `TypesetUnavailable`, `parse_markdown`,
+`MarkdownDocument`, `MarkdownText`, `MarkdownCode`, `MarkdownTable`, `MarkdownRule`, `MarkdownConverter`,
+`Description`, `ColumnAlign`, `Align`, `Spacing`, `DARK_PALETTE`, `DEFAULT_PALETTE`; **stream**: `MarkdownStream`,
+`TypesetStreamView`; **diff**: `Diff`, `TypesetDiffView`, `DiffLayout`, `DiffPalette`, `SyntaxColour`,
+`language_for`, `FileDiff`, `Hunk`, `DiffRow`, `RowKind`, `TypesetDiffFences`, `HostFor`, `Hosted`,
+`HostedDiff`; **find**: `Finder`, `FindIndex`, `Match`. Every imfeel theme drawn as an imscribe `Palette`
+(`fonts.imscribe_palette`) on the markdown page; justified (`Align.JUSTIFY` + `Spacing.EXTRA_SPACE_ONLY`)
+against ragged (`LEFT` + `FRENCH`, imfeel's default) side by side; selection, select-all and copy buttons
+per view (drag-edge scroll over the area comes from `scroll_area`); the markdown document holds every block
+imscribe sets (headings, bold, italic, bold-italic, inline code, links, a hard break, nested bullet and
+ordered lists, task items, nested block quotes, a table with left, centre and right columns, fences with and
+without a language, a rule, inline and display formulas, a math fence, a mermaid fence).
+
+Not shown, with the reason (also printed by the demo's source, `imscribe_docs.NOT_SHOWN`):
+
+| names | reason |
+|---|---|
+| `Block`, `BlockKind`, `BlockSource`, `CodeBlock`, `TextBlock`, `TableBlock`, `RuleBlock`, `HostBlock`, `Document`, `Kind`, `Emphasis`, `Point`, `Scaled`, `SetLine`, `SizedTable`, `SourceSpan`, `MarkdownCell`, `BlockDescription`, `ColumnLimits`, `table_column_limits`, `table_columns`, `with_columns`, `text_block`, `code_block`, `build_document`, `compose`, `compose_blocks`, `ComposeParams`, `PROSE_BREAKING_TOTAL_FIT_RAGGED` | internal layout vocabulary: the shapes composition and the views pass each other; an app that draws markdown never builds one. Justified versus ragged **is** shown (by `Align` and `Spacing` through `RenderingConfig`); `PROSE_BREAKING_TOTAL_FIT_RAGGED` is the old total-fit parameter set for ragged blocks (78 to 339 times slower on a long paragraph, by imscribe's own docstring) and imfeel does not use it |
+| `ALL_FACES`, `TEXT_FACES`, `Face`, `Faces`, `LoadedFaces`, `load_faces`, `load_fonts`, `register_font`, `registered_fonts`, `unregister_font`, `char_measure`, `em_size_for_pixel_height`, `fontlib_metrics`, `MetricsResolver`, `px_from_sp`, `sp_from_px`, `pairing`, `ship` | font and measurement plumbing: `imfeel.fonts` loads the faces (the rendering window shows it) and an app does not register or measure them itself |
+| `DrawCmd`, `DrawStats`, `ContextUnavailable`, `kind`, `reason`, `ready`, `reset`, `verdict` | diagnostics and library state, printed by imscribe's own tools |
+| `ReaderOptions`, `MathBuilder` | imfeel passes no reader options (pptmstr's private-parser patches are not copied); a custom math builder is an app's own |
+| `DiffApplyError`, `DiffHeader`, `FileStatus`, `DEFAULT_DIFF_PALETTE`, `DARK_DIFF_PALETTE` | the diff's data model, reached through `Diff` and the view |
+| `UnifiedDiffStream` | a transport for diffs that arrive as one stream of unified-diff text; the demo builds a diff from two texts (the common case) and shows a fenced diff |
+| `formula_spans`, `FormulaSpan`, `MathRefused` | see finding 1 |
+
+Findings about imscribe 0.2.0 made while building the demo (each seen in a run or a screenshot; none changes
+imscribe):
+
+1. `formula_spans(block)` answered an empty tuple for every block of the demo's own document (tried on a
+   view's blocks, formulas drawn), so a refusal cannot be listed through it. The demo prints the reader's own
+   `FormulaRange` (source, display, state; `state` says "set" even for a refused formula).
+2. The builder **refuses** `\begin{pmatrix}`, `\begin{aligned}` and an unknown macro: they draw as their
+   source at display scale. Fractions, sums with limits, integrals, roots, scripts and inline math typeset. So
+   matrices and aligned equations cannot be shown typeset in this build; the demo shows them as refused and
+   says so.
+3. Task markers `- [x]` draw as text (no checkbox), `~~strike~~` is not read, a bare address is not linked.
+4. `TypesetView.selected_text` and `TypesetDiffView.selected_text` are methods here.
+5. A fenced diff is drawn as a diff view only through `TypesetDiffFences(syntax=...)` (it takes no theme or
+   palette: the hosting view's are used).
+
+### 11.7 Status after round two (what landed where)
+
+| item | where | difference from the text above or the brief |
+|---|---|---|
+| `scroll_window`, `SCROLL_WINDOW_FLAGS` | `scroll.py` | function at the end of the body; padding not applicable (11.2) |
+| `scroll_area(padding=)` | `scroll.py` | ems |
+| formulas on by default | `fonts.py` (`read_markdown` etc.) | inline `$...$` on, unlike pptmstr |
+| value controls, `combo`, `key_step` | `values.py` | wheel opt-in; no checkbox wrapper |
+| combo colours | `palette.header_colours`, `theme.combo_contrasts`, `values.combo` | light and plain selected fills change |
+| demo | `demo/app.py` (`draw_page`), `imscribe_features.py`, `values_page.py` | 16 windows |
+| real-display checks | `scripts/display/*.py`, `make display-checks` | Xvfb only; injected input |

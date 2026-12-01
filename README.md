@@ -4,21 +4,22 @@ Consistent look and feel for Dear ImGui apps in Python: a small library of conve
 
 **The demo is the specification.** `python -m imfeel.demo` shows every default the library sets, labelled with the convention it follows; a default that is not in the demo is not a default (`tests/test_demo.py` checks this mechanically).
 
-Status: the foundation and the first components are in, on branch `feat/foundation-and-demo` (repository: https://github.com/WalterCReel3/imfeel; pushed there as `feat/foundation-and-demo`, not yet merged to `main`). Nothing here has been drawn on a real display: screenshots are Xvfb under software GL, and interaction is exercised through simulated input in the tests. See `docs/DECISIONS.md` ("What was not verified").
+Status: the foundation and the first components are in (round one, branch `feat/foundation-and-demo`, repository https://github.com/WalterCReel3/imfeel, pushed there, not yet merged to `main`); round two (`scroll_window`, formulas on by default, value controls, combo colours, the full imscribe demo) is on branch `feat/scroll-window-and-full-demo`, not pushed. Nothing here has been drawn on a real display or driven with a real pointer: screenshots are Xvfb under software GL, and interaction is exercised through simulated input in the tests and injected through `io` in the display checks. See `docs/DECISIONS.md` ("What was not verified" and, for round two, "What was not verified in round two").
 
 ## What is in it
 
 | module | provides |
 | --- | --- |
-| `imfeel.palette` | `Palette` (a frozen dataclass of named roles, RGBA), `THEMES` (`pptmstr` the default, `pptmstr_light`, `pptmstr_high_contrast`, orbital's `cyberpunk` and `plain`), `link_inks`, `button_colours`, `scrollbar_alphas`, `well_colours` |
+| `imfeel.palette` | `Palette` (a frozen dataclass of named roles, RGBA), `THEMES` (`pptmstr` the default, `pptmstr_light`, `pptmstr_high_contrast`, orbital's `cyberpunk` and `plain`), `link_inks`, `button_colours`, `scrollbar_alphas`, `well_colours`, `header_colours` (the selected, hovered and held fills of a row or combo item, audited by `theme.combo_contrasts`) |
 | `imfeel.theme` | `apply_style(palette)` (once, never touches keyboard navigation), `use_palette` / `current_palette` (a context variable, not a global), `METRICS` in ems |
-| `imfeel.fonts` | `em()`, `load_fonts()` (UI font, then imscribe's faces), imscribe's default rendering as data plus `imscribe_theme` / `imscribe_palette` |
+| `imfeel.fonts` | `em()`, `load_fonts()` (UI font, then imscribe's faces), imscribe's default rendering as data plus `imscribe_theme` / `imscribe_palette`, and formulas on by default: `read_markdown` (display, inline and `math` fences typeset), `FORMULA_SCALE` 2.0 / `FORMULA_LINES` 5.0 from pptmstr, `formula_scale`, `math_ready` |
 | `imfeel.widgets` | `button`, `small_button`, `safe_button` (mouse release only, for dangerous actions), `link`, `section`, `help_mark`, `dialog_style` and helpers |
 | `imfeel.extras` | `notice` (always one row), `ellipsis`, `path_tail`, `begin_context_menu`, `multiline_input`, `hint_colour` |
-| `imfeel.scroll` | `scroll_area` (one scrollbar policy, keys when focused or hovered, follow-tail, drag-edge scroll that works with imscribe views), `follow_tail`, `wheels_here`, `edge_scroll` |
+| `imfeel.scroll` | `scroll_area` (one scrollbar policy, keys when focused or hovered, follow-tail, drag-edge scroll that works with imscribe views, `padding=` in ems), **`scroll_window()`** (the same keys, drag-edge and follow-tail for any window, a docked pane included; called last in its body, with `SCROLL_WINDOW_FLAGS` at `begin`), `follow_tail`, `wheels_here`, `edge_scroll` |
+| `imfeel.values` | `slider_float`, `slider_int`, `drag_float`, `drag_int`, `vslider_float`, `vslider_int`, `combo`: the arrow keys step a hovered or last-clicked control with keyboard navigation off (Shift coarse, Ctrl fine); `key_step`, the helper under them |
 | `imfeel.listview` | `list_view` (rows of one height, Dear ImGui's native multi-select and box-select, keyboard rows, clipped 10,000-row lists) and `Selection` |
 | `imfeel.shortcuts` | `shortcut` (focus-scoped routing), `escape_closes` (one Escape, one layer), `copy_shortcut` |
-| `imfeel.demo` | the demo app and its `--screenshot` mode |
+| `imfeel.demo` | the demo app (16 windows, including the imscribe features and every combo state per theme) and its `--screenshot` mode |
 
 The main names above are exported from `imfeel` too (`imfeel.__all__`). Sizes are ems of the UI font (16 px at scale 1, which reproduces pptmstr's pixels). Keyboard navigation is never turned on: keys are routed with `imgui.shortcut`.
 
@@ -31,6 +32,7 @@ make demo                                   # python -m imfeel.demo (needs a dis
 make shot                                   # one PNG of the docked layout: build/demo.png
 make shot ARGS="--window list --theme pptmstr_light"
 make shots                                  # one PNG per window: build/shots/
+make display-checks                         # real-runner checks in scripts/display/ (below)
 .venv/bin/python -m imfeel.demo --list      # the window names
 ```
 
@@ -54,6 +56,7 @@ No editable install is possible without a network, so the venv reuses another pr
 | `make demo` | `python -m imfeel.demo` |
 | `make shot` | screenshot the demo to `build/demo.png` (`SHOT=`, `ARGS=`) |
 | `make shots` | one screenshot per demo window into `build/shots/` |
+| `make display-checks` | run every `scripts/display/[a-z]*.py` on the real hello_imgui runner under `scripts/with_display.sh` (`CHECK=name` for one); each injects input through `io`, measures, and exits non-zero on a failed check. Not part of `make check`: it needs a display or the private Xvfb |
 | `make clean` | remove caches and `build/` |
 
 `PY=` overrides the interpreter (default `./.venv/bin/python`).
@@ -61,6 +64,8 @@ No editable install is possible without a network, so the venv reuses another pr
 ## Tests
 
 `make check` runs ruff, black, mypy (strict) and pytest. The suite is headless: `tests/harness.py` drives Dear ImGui with no window and no backend (simulated mouse, keys and wheel across frames; its docstring records exactly what works), and the scroll, list and shortcut tests drive real input through it, including a real imscribe `TypesetView` inside a `scroll_area`. `tests/test_demo.py` runs every demo page and checks that what each declares was drawn and that every default the library exports is declared by a page. One test opens a real window under a private Xvfb and is skipped unless `IMFEEL_TEST_SCREENSHOT=1`.
+
+`scripts/display/` holds one standalone script per behaviour that needs the real runner (`keys_pane.py`, `keys_nested.py`, `keys_demo.py` (every demo window, docked), `drag_edge.py`, `slider_keys.py`, `formula.py`, `find.py`); `make display-checks` runs them. They use the real window, docking and frame clock, with input injected through `io` as a backend would send it. **They are not a substitute for a person at a real display and pointer**, which nobody has used on the round-two work.
 
 ## Licence
 
