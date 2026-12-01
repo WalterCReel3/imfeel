@@ -13,6 +13,7 @@ from harness import FRAME_TIME, Sim
 from imfeel import SCROLL_WINDOW_FLAGS, apply_style, em, scroll_area, scroll_window
 from imfeel.palette import PPTMSTR
 from imfeel.scroll import ScrollArea, edge_scroll
+from imfeel.values import vslider_float
 
 NAV = imgui.ConfigFlags_.nav_enable_keyboard.value | imgui.ConfigFlags_.nav_enable_gamepad.value
 # The window under test: (8, 8) .. (308, 158), no title bar. A second window sits beside it.
@@ -332,6 +333,30 @@ def test_a_short_nested_area_hands_its_keys_to_the_window(ui: Sim) -> None:
     tap(ui, rig, imgui.Key.page_down)
     assert rig.window[-1].scroll_y > 50.0
     assert rig.inner[-1].scroll_y == 0.0
+
+
+def test_a_hovered_vertical_slider_in_the_window_keeps_up_and_down(ui: Sim) -> None:
+    """The item's own route wins the tie: the slider is submitted before scroll_window runs."""
+    seen: dict[str, Any] = {"v": 0.5}
+    rig = Rig()
+
+    def slider() -> None:
+        _, seen["v"] = vslider_float("##v", (30.0, 60.0), seen["v"], 0.0, 1.0)
+        lo, hi = imgui.get_item_rect_min(), imgui.get_item_rect_max()
+        seen["at"] = ((lo.x + hi.x) / 2.0, (lo.y + hi.y) / 2.0)
+
+    rig.before = slider
+    run(ui, rig, 2)
+    ui.mouse_move(*seen["at"])
+    run(ui, rig, 3)
+    tap(ui, rig, imgui.Key.down_arrow, hold=1)
+    assert seen["v"] == pytest.approx(0.49)
+    assert rig.y == 0.0  # the slider owned Down
+    ui.mouse_move(200.0, 120.0)  # off the slider, over the window's text: the window scrolls
+    run(ui, rig, 3)
+    tap(ui, rig, imgui.Key.down_arrow, hold=1)
+    assert rig.y > 0.0
+    assert seen["v"] == pytest.approx(0.49)
 
 
 # -- drag-edge ---------------------------------------------------------------------------------

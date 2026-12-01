@@ -93,7 +93,12 @@ class Driver:
 
     @staticmethod
     def move(x: float, y: float) -> None:
-        imgui.get_io().add_mouse_pos_event(x, y)
+        io = imgui.get_io()
+        # The GLFW backend polls the real pointer (on a real display, wherever the person's hand
+        # is) and overrides an injected position, so also ask it to move the real pointer.
+        io.mouse_pos = imgui.ImVec2(x, y)
+        io.want_set_mouse_pos = True
+        io.add_mouse_pos_event(x, y)
 
     @staticmethod
     def button(down: bool, button: int = 0) -> None:
