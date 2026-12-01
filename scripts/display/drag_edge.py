@@ -24,20 +24,35 @@ import sys
 from collections.abc import Iterator
 from typing import Any
 
-from _common import Driver, drive, inner
+from _common import Driver, Rect, drive, inner
 from imgui_bundle import imgui
 
 from imfeel import SCROLL_WINDOW_FLAGS, edge_scroll, scroll_area, scroll_window
 
 _view: dict[str, Any] = {}
 
+TOLERANCE_FRACTION = 0.03
+TOLERANCE_PX = 8.0
+"""
+How far the measured scroll may differ from the sum of the rule's per-frame asks: 3 percent and
+8 px, under a frame's step at the top speed (about 12 px). Measured in 7 runs, the plain window
+and the area both land within 5 px of the rule (about 1 percent); the allowance is the frame the
+button goes down on and the one it comes up on. It was 20 percent plus 25 px, and the area read
+11 percent over, which was this check measuring from the pane's edges and not the area's own.
+"""
 
-def _track(d: Driver, title: str, y: float) -> None:
-    """Called inside a pane after it scrolled: sum what the rule asks while the script tracks."""
+
+def _track(d: Driver, title: str, y: float, edges: Rect | None = None) -> None:
+    """
+    Called inside a pane after it scrolled: sum what the rule asks while the script tracks.
+
+    `edges` is the rectangle whose top and bottom the rule measures from: the window's own inner
+    rectangle, or, for a `scroll_area`, the area's (a child inside the pane, not the pane).
+    """
     s = d.state[title]
     s["y"] = y
     if s.get("tracking") and imgui.is_mouse_down(imgui.MouseButton_.left):
-        r = inner(s)
+        r = edges or inner(s)
         s["expected"] = s.get("expected", 0.0) + edge_scroll(
             float(imgui.get_mouse_pos().y), r.y, r.bottom, float(imgui.get_io().delta_time)
         )
@@ -62,7 +77,9 @@ def doc_pane(d: Driver) -> None:
         _view["palette"] = palette
     with scroll_area("doc") as area:
         _view["view"].draw(palette=_view["palette"])
-    _track(d, "Doc", area.scroll_y)
+        # The area is a child window inside the pane: the rule measures from the child's edges.
+        edges = inner({})
+    _track(d, "Doc", area.scroll_y, edges)
 
 
 def script(d: Driver) -> Iterator[int]:
@@ -84,7 +101,7 @@ def script(d: Driver) -> Iterator[int]:
         yield 4
         moved, want = s["y"] - start, s["expected"]
         d.check(
-            want > 200.0 and abs(moved - want) <= 0.2 * want + 25.0,
+            want > 200.0 and abs(moved - want) <= TOLERANCE_FRACTION * want + TOLERANCE_PX,
             f"{title}: a drag below the edge scrolls at the rule's rate",
             f"scrolled {moved:.0f} px, the rule asked {want:.0f}",
         )

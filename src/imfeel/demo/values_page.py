@@ -67,8 +67,8 @@ def values_page(d: Demo) -> None:
     d.line(
         "The mouse wheel does not step a control by default (wheel=False): over a slider in a "
         "scrolling pane the wheel is how the pane scrolls. With wheel=True a hovered control "
-        "steps by wheel (Shift COARSE, Ctrl FINE) and the pane scrolls too. Open decision for "
-        "the operator."
+        "steps by wheel (Shift COARSE, Ctrl FINE) and the pane scrolls too. Decided by the "
+        'operator (decision dq-a6ee29d8595b): "Keep it as built."'
     )
     wheel = s.wheel
     imgui.set_next_item_width(em(14.0))
@@ -185,7 +185,17 @@ def combo_specimen(d: Demo, p: Palette) -> None:
         fill = composite(colours[name], p.bg)
         _swatch_row(dl, x, y0, width, row, fill, f"{ITEMS[1]}", p.text)
         arrow = composite(colours["button"], fill)
-        _swatch_row(dl, x + width - row, y0, row, row, arrow, "v", p.text)
+        _swatch_row(dl, x + width - row, y0, row, row, arrow, "", p.text)
+        # The live combo's arrow, not a letter: imgui's own RenderArrow, down, at the frame's
+        # vertical padding from the button's corner (BeginCombo draws it the same way).
+        pad = imgui.get_style().frame_padding.y
+        imgui.internal.render_arrow(
+            dl,
+            imgui.ImVec2(x + width - row + pad, y0 + pad),
+            to_u32(p.text),
+            imgui.Dir.down,
+            1.0,
+        )
         dl.add_text(imgui.ImVec2(x, y0 + row + 2), to_u32(p.text_dim), label)
     popup = colours["popup_bg"]
     y = y0 + row + gap + em(1.0)
@@ -290,11 +300,13 @@ def combo_page(d: Demo) -> None:
             f"pane {hex_label(p.panel)}"
         )
         rows = theme.combo_contrasts(p)
-        d.text("pair                                              ratio   floor")
+        d.text("ratio  floor  result  pair")
         for c in rows:
             floor = "-" if c.floor is None else f"{c.floor:g}"
             mark = "ok  " if c.ok else "FAIL"
-            d.text(f"{c.name:<48.48} {c.ratio:5.2f}   {floor:>5}  {mark}")
+            # The pair's name last and wrapped: the longest are a sentence ("not floored: its
+            # hue differs"), and a fixed-width column cut them off.
+            d.line(f"{c.ratio:5.2f}  {floor:>5}  {mark}  {c.name}")
     d.shows("theme", "combo_contrasts", "Contrast")
     d.line(
         "theme.combo_contrasts(palette) -> tuple of Contrast(name, ratio, floor); a floor of "

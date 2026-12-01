@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from dataclasses import dataclass, field, replace
+from functools import cache
 from typing import Any
 
 from imgui_bundle import imgui
@@ -129,8 +130,8 @@ def markdown_page(d: Demo) -> None:
         "limit are pptmstr's (fonts.FORMULA_SCALE, FORMULA_LINES). Fractions, sums, integrals and "
         "roots are typeset; imscribe 0.2.0's builder refuses a matrix (pmatrix), an aligned "
         "environment and an unknown macro (MathRefused) and sets their source instead, as the "
-        "document above shows (the reader still calls them formulas: state set below is the "
-        "reader's, and formula_spans, which carries the refusal, answered nothing; see the survey)."
+        "document above shows. The reader calls all of them formulas (its state is `set` for "
+        "each), so the table asks the library which it typeset and which it refused, and why."
     )
     d.constants(
         "fonts",
@@ -167,9 +168,7 @@ def markdown_page(d: Demo) -> None:
         "read_markdown",
         "math_ready",
     )
-    for block in doc.blocks:
-        for f in getattr(block, "formulas", ()) or ():
-            d.line(f"{'display' if f.display else 'inline '}  state {f.state}  {f.source[:60]}")
+    formula_table(d, doc)
     d.line(
         f"mermaid: no imscribe or imtypeset renderer, so the fence is code "
         f"(replaced characters in the view: {view.replaced_characters})"
@@ -186,6 +185,85 @@ def markdown_page(d: Demo) -> None:
         f"and {len(described.texts)} texts (the find page builds its index from it)"
     )
     survey_line(d)
+
+
+@cache
+def refusal(source: str, display: bool) -> str | None:
+    """
+    Why imtypeset's builder refuses this formula, `""` if it sets it, `None` if that is unknown.
+
+    The reader's own `state` is "set" for every closed formula (imscribe leaves the decision to the
+    library, and `formula_spans` answered nothing for a drawn view), so the table below asks the
+    library the way a host can: a one-formula `imtypeset.Paragraph` is laid out and its
+    `formulas()` say `refused` and the reason. The same sentence is what `Document.block_error`
+    reports for the block once the view has drawn it (`scripts/display/formula.py` reads that).
+    """
+    try:
+        import imtypeset
+
+        flag = imtypeset.RunFlags.DisplayFormula if display else imtypeset.RunFlags.Formula
+        run = imtypeset.Run(0, len(source), 0, 1.0, 0xFFFFFFFF, int(flag))
+        paragraph = imtypeset.Paragraph(source, runs=[run], flags=imtypeset.TextFlags.Math)
+        try:
+            paragraph.layout(400.0)
+            found = paragraph.formulas()
+        finally:
+            paragraph.close()
+    except Exception:  # noqa: BLE001 -- the table says "unknown" rather than fail the page
+        return None
+    if not found:
+        return None
+    return str(found[0].reason) if found[0].refused else ""
+
+
+def formula_table(d: Demo, doc: Any) -> None:
+    """
+    Each formula the reader found, with what the library did with it: **typeset**, or **refused**
+    (set as its source in the code face). A column of its own, because the reader's `state` is
+    "set" for both; the source is wrapped, not cut.
+    """
+    rows: list[tuple[str, str, str, str]] = []
+    for block in doc.blocks:
+        for f in getattr(block, "formulas", ()) or ():
+            why = refusal(f.source, bool(f.display))
+            if why is None:
+                drawn, detail = "unknown", ""
+            elif why:
+                drawn, detail = "REFUSED: set as source", why
+            else:
+                drawn, detail = "typeset", ""
+            rows.append(("display" if f.display else "inline", drawn, detail, f.source))
+    flags = (
+        imgui.TableFlags_.borders.value
+        | imgui.TableFlags_.row_bg.value
+        | imgui.TableFlags_.sizing_stretch_prop.value
+    )
+    for kind, drawn, detail, source in rows:
+        d._emit(f"{kind}  {drawn}  {detail}  {source}")
+    if imgui.begin_table("##formula_table", 4, flags):
+        imgui.table_setup_column("kind", imgui.TableColumnFlags_.width_fixed.value)
+        imgui.table_setup_column("drawn as", imgui.TableColumnFlags_.width_fixed.value)
+        imgui.table_setup_column("source (and the library's reason, if refused)")
+        imgui.table_setup_column("reader state", imgui.TableColumnFlags_.width_fixed.value)
+        imgui.table_headers_row()
+        for kind, drawn, detail, source in rows:
+            refused = drawn.startswith("REFUSED")
+            imgui.table_next_row()
+            imgui.table_next_column()
+            imgui.text_unformatted(kind)
+            imgui.table_next_column()
+            ink = d.palette.warn if refused else d.palette.text
+            imgui.text_colored(to_imvec4(ink), drawn)
+            imgui.table_next_column()
+            imgui.text_wrapped(source + (f"\n-> {detail}" if detail else ""))
+            imgui.table_next_column()
+            imgui.text_unformatted("set")
+        imgui.end_table()
+    d.line(
+        f"{sum(1 for r in rows if r[1].startswith('REFUSED'))} of {len(rows)} formulas are refused "
+        "by the library and drawn as their source; the reader's own state is `set` for all of "
+        "them, which is why this table asks the library (imtypeset.Paragraph.formulas)."
+    )
 
 
 def selection_and_copy(d: Demo, view: Any, name: str) -> None:

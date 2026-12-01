@@ -18,7 +18,14 @@ Asserts, then exits non-zero if any fails:
 3. the library replaced no character with a stand-in while drawing `on` (no tofu in the formulas);
 4. the formula block is taller than the same text with math off, and taller again at the
    imfeel scale than at scale 1 (a measured height, not a flag);
-5. drawing `on` emits a different vertex count to `off` (the glyphs are really drawn).
+5. drawing `on` emits a different vertex count to `off` (the glyphs are really drawn);
+6. **a refused formula is visible as source.** A fourth document, `refused`, holds a matrix
+   (`pmatrix`), an aligned environment and an unknown macro, which imtypeset's builder refuses.
+   Drawn, the view answers False ("something in view could not be set as asked"), the library's
+   own record of each block (`Document.block_error`) is `MathRefused` with its reason, and the
+   source is drawn (vertices, no stand-in characters). A refusal is not a crash and not blank.
+
+The last line says how many checks ran and how many failed.
 
 Written from the approach of the coordinator's `scratch/imfeel_real_keys.py` (the real runner,
 a pre_new_frame / gui hook counting frames), not importing it.
@@ -30,6 +37,7 @@ import sys
 from typing import Any
 
 from imgui_bundle import hello_imgui, imgui
+from imtypeset import ErrorCode
 
 from imfeel import fonts
 from imfeel.palette import DEFAULT_PALETTE
@@ -42,9 +50,27 @@ $$
 $$
 
 ```math
-\\int_0^1 x^2 \\, dx = \\tfrac{1}{3}
+\\int_0^1 x^2 \\, dx = \\frac{1}{3}
 ```
 """
+
+REFUSED = """\
+A matrix, which the builder refuses:
+
+$$
+A = \\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}
+$$
+
+Aligned equations, refused too:
+
+$$
+\\begin{aligned} (a+b)^2 &= a^2 + 2ab + b^2 \\\\ (a-b)^2 &= a^2 - 2ab + b^2 \\end{aligned}
+$$
+
+And an unknown macro, inline: $\\unsupportedmacro{x}$ in a sentence.
+"""
+REFUSED_BLOCKS = 3
+"""The three blocks of `REFUSED` that hold a refused formula (the matrix, the aligned, the line)."""
 
 FRAMES = 12
 """Frames to run: the first ones lay the documents out; the numbers are read on the last."""
@@ -53,10 +79,28 @@ results: dict[str, Any] = {}
 failures: list[str] = []
 
 
+ran = [0]
+
+
 def check(ok: bool, what: str) -> None:
+    ran[0] += 1
     print(("ok   " if ok else "FAIL ") + what, flush=True)
     if not ok:
         failures.append(what)
+
+
+def measure(view: Any, draw_list: Any, before: int, answer: bool) -> dict[str, Any]:
+    """What drawing one view came to: its height, vertices, stand-ins, answer and block errors."""
+    native = view.native_document
+    errors = [] if native is None else [native.block_error(i) for i in range(native.block_count)]
+    return {
+        "height": view.height,
+        "vertices": draw_list.vtx_buffer.size() - before,
+        "replaced": view.replaced_characters,
+        "drew_all": answer,
+        "errors": [(e.code, e.message) for e in errors if e.code],
+        "laid_out": f"{view.stats.blocks_laid_out}/{view.stats.blocks}",
+    }
 
 
 def main() -> int:
@@ -78,6 +122,7 @@ def main() -> int:
                 "off": parse_markdown(SOURCE, theme),
                 "plain": parse_markdown(fonts.math_fences_as_display(SOURCE), theme, math=True),
                 "on": fonts.read_markdown(SOURCE, theme),
+                "refused": fonts.read_markdown(REFUSED, theme),
             }
             palette = fonts.imscribe_palette(DEFAULT_PALETTE)
             state["documents"] = documents
@@ -86,20 +131,16 @@ def main() -> int:
                 name: TypesetView(document, theme=theme, palette=palette)
                 for name, document in documents.items()
             }
-        imgui.begin("formulas")
+        # One window per document, so that every block of each is in view: the library lays out
+        # (and so refuses) only what is in view, and a block never laid out has no error to read.
         for name, view in state["views"].items():
-            imgui.text(name)
+            imgui.begin(f"formulas: {name}")
             draw_list = imgui.get_window_draw_list()
             before = draw_list.vtx_buffer.size()
-            view.draw(palette=state["palette"])
+            answer = view.draw(palette=state["palette"])
             if state["frame"] == FRAMES:
-                results[name] = {
-                    "height": view.height,
-                    "vertices": draw_list.vtx_buffer.size() - before,
-                    "replaced": view.replaced_characters,
-                }
-            imgui.separator()
-        imgui.end()
+                results[name] = measure(view, draw_list, before, answer)
+            imgui.end()
         if state["frame"] >= FRAMES:
             hello_imgui.get_runner_params().app_shall_exit = True
 
@@ -119,6 +160,13 @@ def main() -> int:
         print("FAIL no frame drew the documents; nothing more can be checked")
         return 1
     check(loaded.math, "the math face is in the atlas (Fonts.math)")
+    # An error is read from a block the library has laid out; a block never laid out has none, and
+    # "no error" would then be nothing. So every document must be laid out whole first.
+    laid = {name: r["laid_out"] for name, r in results.items()}
+    check(
+        all(a == b for a, b in (v.split("/") for v in laid.values())),
+        f"every block of every document was laid out before its errors were read ({laid})",
+    )
 
     spans = [s for b in state["documents"]["on"].blocks for s in getattr(b, "formulas", ())]
     print("formulas:", [(s.source, s.display, s.state) for s in spans], flush=True)
@@ -146,6 +194,36 @@ def main() -> int:
         f"shorter than off ({plain['height']:.1f} < {off['height']:.1f})",
     )
     check(on["vertices"] != off["vertices"], "drawing on emits other vertices than off")
+
+    refused = results["refused"]
+    codes = [code for code, _ in refused["errors"]]
+    math_refused = int(ErrorCode.MathRefused)
+    check(
+        codes.count(math_refused) == REFUSED_BLOCKS,
+        f"the library recorded {REFUSED_BLOCKS} MathRefused blocks of the refused document "
+        f"(pmatrix, aligned, unknown macro): {len(codes)} blocks in error, "
+        f"{codes.count(math_refused)} MathRefused",
+    )
+    for _, message in refused["errors"]:
+        print(f"     reason: {message}", flush=True)
+    check(
+        all(message for _, message in refused["errors"]),
+        "every refusal says why (the library's reason is not empty)",
+    )
+    check(
+        refused["drew_all"] is False,
+        "drawing the refused document answers False (not everything in view was set as asked)",
+    )
+    check(
+        refused["vertices"] > 0 and refused["height"] > 0 and refused["replaced"] == 0,
+        "a refused formula is drawn as its source: glyphs emitted, a height, no stand-in "
+        f"characters ({refused['vertices']} vertices, height {refused['height']:.1f})",
+    )
+    check(
+        on["vertices"] > 0 and on["drew_all"] is True and not on["errors"],
+        "the supported formulas of `on` drew whole: the view answered True, no block in error",
+    )
+    print(f"{ran[0]} checks, {len(failures)} failed", flush=True)
     return 1 if failures else 0
 
 

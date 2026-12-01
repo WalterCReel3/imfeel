@@ -76,7 +76,7 @@ def fenced(x: int) -> int:
 ```
 
 ```math
-\\int_0^1 x^2 \\, dx = \\tfrac{1}{3}
+\\int_0^1 x^2 \\, dx = \\frac{1}{3}
 ```
 
 ```mermaid

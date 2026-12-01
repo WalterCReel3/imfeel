@@ -604,4 +604,33 @@ def test_the_markdown_page_names_every_block_kind_the_document_holds(
     for kind in ("MarkdownText", "MarkdownCode", "MarkdownTable", "MarkdownRule"):
         assert kind in text
     for formula in ("inline", "display"):
-        assert f"{formula}   state set" in text or f"{formula}  state set" in text
+        assert f"{formula}  typeset" in text
+
+
+def test_the_formula_table_tells_a_refused_formula_from_a_typeset_one(
+    sim: Sim, app: AppState
+) -> None:
+    """The reader's `state` is "set" for a refused formula too: the table asks the library."""
+    from imfeel.demo.imscribe_features import refusal
+
+    _frame_page(sim, app, "markdown", 4)
+    assert refusal(r"\frac{a}{b}", True) == ""
+    assert "pmatrix" in (refusal(r"A = \begin{pmatrix} a \end{pmatrix}", True) or "")
+    assert refusal(r"\unsupportedmacro{x}", False) == r"\unsupportedmacro is not in the subset"
+    rows = sorted({t for t in app.labels["markdown"] if "  REFUSED: set as source  " in t})
+    assert len(rows) == 3, rows  # the matrix, the aligned environment and the unknown macro
+    for row in rows:
+        kind, _, rest = row.partition("  REFUSED: set as source  ")
+        reason, _, source = rest.rpartition("  ")
+        assert reason, row  # the library's sentence, so a reader can see why
+        assert source, row
+    # the source is not cut off: the aligned equation's whole text is in its row
+    aligned = next(r for r in rows if "aligned" in r)
+    assert r"(a-b)^2 &= a^2 - 2ab + b^2 \end{aligned}" in aligned
+
+
+def test_no_page_calls_a_settled_decision_open() -> None:
+    """The wheel default was answered ("Keep it as built.", dq-a6ee29d8595b)."""
+    text = (ROOT / "src" / "imfeel" / "demo" / "values_page.py").read_text()
+    assert "Open decision for the operator" not in text
+    assert "dq-a6ee29d8595b" in text and "Keep it as built." in text
