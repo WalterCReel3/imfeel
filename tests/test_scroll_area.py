@@ -683,3 +683,96 @@ def test_the_raw_follow_tail_function(ui: Sim) -> None:
     ui.wheel(dy=-200.0)
     ui.frames(8, body)
     assert following[0] is True
+
+
+# -- the scrollbar leaves the tail (fix-review2 c) ---------------------------------------------
+
+BAR = (300.0, 152.0)  # on the vertical bar's grab at the foot (the area is (8, 8) .. (308, 158))
+BAR_UP = (300.0, 40.0)
+
+
+def test_dragging_the_scrollbar_up_leaves_the_tail_and_stays_there(ui: Sim) -> None:
+    rig = Rig(rows=60, follow_tail=True)
+    settle(ui, rig, hover=AWAY)
+    growing(ui, rig, 3)
+    ui.mouse_move(*BAR)
+    ui.frames(2, rig)
+    ui.mouse_button(0, True)
+    ui.frames(2, rig)
+    ui.mouse_move(*BAR_UP)
+    growing(ui, rig, 4, per_frame=1)
+    assert not rig.last.following
+    assert rig.y < rig.last.scroll_max_y / 2.0  # a drag of the thumb, not a page from the track
+    ui.mouse_button(0, False)
+    growing(ui, rig, 6, per_frame=1)  # released away from the foot: not yanked back
+    assert not rig.last.following
+    assert rig.y < rig.last.scroll_max_y - 100.0
+
+
+def test_dragging_the_scrollbar_back_to_the_foot_resumes_the_tail(ui: Sim) -> None:
+    rig = Rig(rows=60, follow_tail=True)
+    settle(ui, rig, hover=AWAY)
+    growing(ui, rig, 3)
+    ui.mouse_move(*BAR)
+    ui.frames(2, rig)
+    ui.mouse_button(0, True)
+    ui.frames(2, rig)
+    ui.mouse_move(*BAR_UP)
+    growing(ui, rig, 4, per_frame=1)
+    ui.mouse_move(300.0, 190.0)
+    ui.frames(4, rig)
+    ui.mouse_button(0, False)
+    ui.frames(2, rig)
+    assert rig.last.following
+    growing(ui, rig, 4, per_frame=1)
+    assert rig.y == pytest.approx(rig.last.scroll_max_y, abs=1.0)
+
+
+def test_a_click_on_the_track_leaves_the_tail(ui: Sim) -> None:
+    rig = Rig(rows=60, follow_tail=True)
+    settle(ui, rig, hover=AWAY)
+    growing(ui, rig, 3)
+    ui.click((300.0, 20.0), rig)  # the track above the grab: a page up
+    growing(ui, rig, 6, per_frame=1)
+    assert not rig.last.following
+    assert rig.y < rig.last.scroll_max_y - 20.0
+
+
+# -- a short area inside a long one (fix-review2 d) ---------------------------------------------
+
+
+class Nested:
+    """A long area holding a short one that has nothing to scroll."""
+
+    def __init__(self) -> None:
+        self.outer: list[ScrollArea] = []
+        self.inner: list[ScrollArea] = []
+
+    def __call__(self) -> None:
+        with scroll_area("outer", (300.0, 150.0)) as outer:
+            imgui.text("top")
+            with scroll_area("inner", (0.0, 60.0), border=True) as inner:
+                imgui.text("fits")
+            for i in range(100):
+                imgui.text(f"outer {i}")
+        self.outer.append(outer)
+        self.inner.append(inner)
+
+
+def test_a_short_area_hands_the_keys_to_the_long_one_around_it(ui: Sim) -> None:
+    rig = Nested()
+    ui.frames(3, rig)
+    assert rig.inner[-1].scroll_max_y == 0.0
+    ui.mouse_move(50.0, 40.0)  # over the inner area, which cannot scroll
+    ui.frames(3, rig)
+    ui.tap(imgui.Key.page_down, rig, hold=2)
+    ui.frames(2, rig)
+    assert rig.outer[-1].scroll_y > 100.0
+    assert rig.inner[-1].scroll_y == 0.0
+
+
+def test_a_short_area_keeps_the_keys_when_nothing_around_it_scrolls(ui: Sim) -> None:
+    rig = Rig(rows=2)
+    settle(ui, rig, hover=INSIDE)
+    assert press(ui, rig, imgui.Key.page_down) == 0.0
+    assert rig.last.scroll_max_y == 0.0

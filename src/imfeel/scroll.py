@@ -14,7 +14,12 @@ as a context manager with one answer to each:
 - **Keys**, when the area is **focused or hovered** (hovered wins, as the wheel
   does): Up/Down one text line, PageUp/PageDown a page less a line, Home/End the
   ends. Routed with `imgui.shortcut` (`shortcuts.shortcut`), never by turning
-  keyboard navigation on. A text field being typed in keeps its keys.
+  keyboard navigation on. A text field being typed in keeps its keys. An area with
+  nothing to scroll does not claim the keys by being hovered (the area around it gets
+  them).
+- **Following ends at the scrollbar too**: a drag of the thumb or a click on the track
+  that leaves the foot stops the follow; the area does not pin the foot while the bar
+  is held.
 - **Wheel and follow-tail**, as pptmstr's `follow_tail`: a window that follows its
   tail stays at the foot while content arrives, leaves it on an upward wheel (or
   Up/PageUp/Home, or a drag carried upward past the edge), and resumes the moment
@@ -254,7 +259,9 @@ def _service(
         line = float(imgui.get_text_line_height_with_spacing())
         inner = window.inner_rect
         page = max(line, float(inner.max.y - inner.min.y) - PAGE_OVERLAP_LINES * line)
-        target = _keyed_target(here, now, most, page, line)
+        # An area with nothing to scroll is not hovered for the keys: the first area to ask for a
+        # route wins it, and a short one inside a long one would swallow Up/Down and do nothing.
+        target = _keyed_target(here and most > 0.0, now, most, page, line)
         by = "keys" if target is not None else None
 
     if edge:
@@ -282,7 +289,16 @@ def _service(
         # Stored as 0 (the user left the foot) or 1 (engaged); unset is engaged.
         following = storage.get_int(storage_follow, 1) != 0
         wheel_up = here and io.mouse_wheel > 0.0
-        left_it = wheel_up or (target is not None and target < now)
+        # Dear ImGui moves the thumb itself (a drag, or a click on the track). That is the
+        # user leaving the foot as much as the wheel is; pinning the foot over it would win
+        # every frame, so while the bar is held the area does not pin at all.
+        bar_id = imgui.internal.get_window_scrollbar_id(window, imgui.internal.Axis.y)
+        holding_bar = int(imgui.internal.get_active_id()) == int(bar_id)
+        left_it = (
+            wheel_up
+            or (target is not None and target < now)
+            or (holding_bar and now < most - FOOT_TOLERANCE_PX)
+        )
         if following and left_it:
             following = False
         elif not following and (most <= 0.0 or now >= most - FOOT_TOLERANCE_PX):
@@ -290,7 +306,7 @@ def _service(
         if target is not None and target >= most:
             following = True  # End, or a drag carried down to the foot
         storage.set_int(storage_follow, 1 if following else 0)
-        if following and not pending:
+        if following and not pending and not holding_bar:
             if target is None or target >= most:
                 imgui.set_scroll_here_y(1.0)
                 by = by or "follow"

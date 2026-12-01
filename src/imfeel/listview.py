@@ -303,13 +303,15 @@ def list_view(
     changed = False
     # keys=False on the area: Up/Down move the *selection* here, not the scroll.
     with scroll_area(ident, size, keys=False, border=border, palette=p) as area:
-        if not area.visible or count <= 0:
+        if not area.visible:
             return False
         storage = imgui.get_state_storage()
         last_count = imgui.get_id("##imfeel_list_count")
         if storage.get_int(last_count, -1) != count:
-            changed = selection.retain_below(count)
+            changed = selection.retain_below(max(count, 0))
             storage.set_int(last_count, count)
+        if count <= 0:
+            return changed
         style = imgui.get_style()
         first_y = float(imgui.get_cursor_pos_y())
         inner = imgui.internal.get_current_window().inner_rect
@@ -317,6 +319,7 @@ def list_view(
         page = max(1, int(view_h // height) - 1)
 
         want_row: int | None = None
+        sync_anchor = False
         if keys and not imgui.get_io().want_text_input:
             cursor = selection.cursor
             if cursor is None and selection:
@@ -326,6 +329,7 @@ def list_view(
                 row_to, extend = moved
                 _move(selection, row_to, extend and not single)
                 want_row = row_to
+                sync_anchor = True
                 changed = True
 
         flags = MULTI_SELECT_FLAGS
@@ -335,6 +339,14 @@ def list_view(
             flags |= int(imgui.MultiSelectFlags_.single_select.value)
         ms_io = imgui.begin_multi_select(flags, len(selection), count)
         changed = selection.apply_requests(ms_io) or changed
+        range_src = int(ms_io.range_src_item)
+        if sync_anchor and selection.anchor is not None:
+            # The keys moved the anchor; Dear ImGui's own range source (where a Shift+click
+            # starts from) only follows the mouse, so tell it where the keys left it.
+            imgui.get_current_context().current_multi_select.storage.range_src_item = (
+                selection.anchor
+            )
+            range_src = selection.anchor
 
         imgui.push_style_var(imgui.StyleVar_.item_spacing, imgui.ImVec2(style.item_spacing.x, 0.0))
         line = float(imgui.get_text_line_height())
@@ -342,8 +354,8 @@ def list_view(
         draw = imgui.get_window_draw_list()
         clipper = imgui.ListClipper()
         clipper.begin(count, height)
-        if int(ms_io.range_src_item) != _NO_ITEM:
-            clipper.include_item_by_index(int(ms_io.range_src_item))  # never clip the anchor
+        if range_src != _NO_ITEM:
+            clipper.include_item_by_index(range_src)  # never clip the anchor
         while clipper.step():
             for n in range(clipper.display_start, clipper.display_end):
                 selected = n in selection

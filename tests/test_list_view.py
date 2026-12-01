@@ -589,3 +589,54 @@ def test_the_defaults_are_named() -> None:
         "ROW_PADDING_X_EMS": 0.5,
         "ROW_EDGE_BAR_EMS": 0.1875,
     }
+
+
+# -- after the keyboard, the mouse (fix-review2 a) ---------------------------------------------
+
+
+def click_where_drawn(ui: Sim, rig: Rig, row: int) -> None:
+    """Click row `row` wherever the list (scrolled by the keys) drew it last frame."""
+    seen: dict[int, float] = {}
+    rig.content = lambda i, selected: seen.__setitem__(i, float(imgui.get_cursor_screen_pos().y))
+    ui.frame(rig)
+    ui.click((100.0, seen[row] + 4.0), rig)
+    ui.frames(2, rig)
+    rig.content = lambda i, selected: imgui.text(f"Row {i}")
+
+
+def test_a_shift_click_after_arrow_keys_ranges_from_where_the_keys_left_the_row(ui: Sim) -> None:
+    rig = Rig(count=50)
+    start(ui, rig, row=1)
+    for _ in range(3):
+        press(ui, rig, imgui.Key.down_arrow)
+    assert rig.picked == [4]
+    shift(ui, rig)
+    click_where_drawn(ui, rig, 6)
+    assert rig.picked == [4, 5, 6]
+
+
+def test_a_shift_click_after_shift_arrows_ranges_from_the_same_anchor(ui: Sim) -> None:
+    rig = Rig(count=50)
+    start(ui, rig, row=2)
+    shift(ui, rig)
+    press(ui, rig, imgui.Key.down_arrow)
+    press(ui, rig, imgui.Key.down_arrow)
+    assert rig.picked == [2, 3, 4]
+    click_where_drawn(ui, rig, 0)
+    assert rig.picked == [0, 1, 2]
+
+
+# -- an emptied list (fix-review2 b) -----------------------------------------------------------
+
+
+def test_a_list_that_becomes_empty_drops_every_row_and_says_so(ui: Sim) -> None:
+    rig = Rig(count=100)
+    rig.selection.select(60)
+    ui.frames(2, rig)
+    assert rig.picked == [60]
+    rig.count = 0
+    ui.frame(rig)
+    assert rig.picked == [] and rig.changes[-1] is True
+    assert rig.selection.anchor is None and rig.selection.cursor is None
+    ui.frame(rig)
+    assert rig.changes[-1] is False
