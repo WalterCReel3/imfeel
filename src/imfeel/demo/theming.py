@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from imgui_bundle import imgui
 
-from .. import fonts, palette, theme, widgets
+from .. import fonts, palette, theme, values, widgets
 from ..fonts import DEFAULT_RENDERING, Role, em
 from ..palette import COLOUR_ROLES, THEMES, Palette, contrast_ratio
 from .docs import RENDERING_SAMPLE
@@ -129,7 +129,7 @@ def theme_page(d: Demo) -> None:
     )
     names = list(THEMES)
     index = names.index(p.name) if p.name in names else 0
-    changed, index = imgui.combo("theme", index, [THEMES[n].display_name for n in names])
+    changed, index = values.combo("theme", index, [THEMES[n].display_name for n in names])
     if changed:
         app.palette = THEMES[names[index]]
         app.dirty = True
@@ -308,8 +308,8 @@ def rendering_page(d: Demo) -> None:
     d.convention(
         "one document with every block: h1 to h6, paragraph, bullet and ordered lists, quote, "
         "inline code, fences with and without a language, a table, a link, a bare address, and "
-        "the math and mermaid fences (shown as code: imfeel does not switch on formulas or "
-        "figures)."
+        "the math fence (typeset: imfeel reads markdown with formulas on) and the mermaid fence "
+        "(code: neither imscribe nor imtypeset has a mermaid renderer)."
     )
     d.draw_document("sample", RENDERING_SAMPLE)
     if d.app.followed:

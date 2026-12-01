@@ -18,7 +18,7 @@ from typing import Any, TypeVar
 import imscribe
 from imgui_bundle import imgui
 
-from .. import extras, fonts, listview, palette, scroll, shortcuts, theme, widgets
+from .. import extras, fonts, listview, palette, scroll, shortcuts, theme, values, widgets
 from ..fonts import DEFAULT_RENDERING, Fonts, RenderingConfig, em
 from ..palette import DEFAULT_PALETTE, Palette, hex_of, to_imvec4
 
@@ -33,6 +33,7 @@ MODULES: dict[str, Any] = {
     "theme": theme,
     "palette": palette,
     "fonts": fonts,
+    "values": values,
     "imscribe": imscribe,
 }
 """The library's modules by the short name a page declares what it shows with."""

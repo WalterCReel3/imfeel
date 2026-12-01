@@ -18,7 +18,7 @@ import pytest
 from imgui_bundle import imgui
 
 from harness import Sim
-from imfeel import extras, fonts, listview, palette, scroll, shortcuts, theme, widgets
+from imfeel import extras, fonts, listview, palette, scroll, shortcuts, theme, values, widgets
 from imfeel.demo import PAGES, PAGES_BY_KEY, AppState, Demo, all_declared, build_runner
 from imfeel.demo import app as demo_app
 from imfeel.demo.docs import RENDERING_SAMPLE, long_document
@@ -454,7 +454,7 @@ def test_the_modules_the_pages_draw_are_the_library_modules() -> None:
     assert MODULES == {
         "widgets": widgets, "extras": extras, "scroll": scroll, "listview": listview,
         "shortcuts": shortcuts, "theme": theme, "palette": palette, "fonts": fonts,
-        "imscribe": imscribe,
+        "values": values, "imscribe": imscribe,
     }  # fmt: skip
     assert inspect.isfunction(widgets.button)
 

@@ -24,6 +24,7 @@ from .scrolling import list_page, scroll_page, shortcuts_page
 from .state import Demo
 from .text import text_and_fields
 from .theming import palette_page, rendering_page, theme_page
+from .values_page import combo_page, values_page
 
 
 @dataclass(frozen=True)
@@ -335,6 +336,48 @@ PAGES: tuple[Page, ...] = (
         "center",
         find_page,
         _shows("imscribe", "Finder", "FindIndex", "Match"),
+    ),
+    Page(
+        "values",
+        "Value controls",
+        "left",
+        values_page,
+        _shows(
+            "values",
+            "COARSE",
+            "FINE",
+            "SLIDER_STEPS",
+            "slider_float",
+            "slider_int",
+            "drag_float",
+            "drag_int",
+            "vslider_float",
+            "vslider_int",
+            "combo",
+            "key_step",
+            "Axis",
+        ),
+    ),
+    Page(
+        "combo",
+        "Combo colours",
+        "right",
+        combo_page,
+        _shows(
+            "palette",
+            "header_colours",
+            "HeaderColours",
+            "header_surfaces",
+            "composite",
+            "FRAME_FLOOR",
+            "SELECTED_FLOOR",
+            "HOVERED_FLOOR",
+            "APART_FLOOR",
+            "TEXT_FLOOR",
+            "BAR_FLOOR",
+            "BAR_ON_FILL_FLOOR",
+        )
+        | _shows("theme", "combo_contrasts", "Contrast"),
     ),
 )
 
