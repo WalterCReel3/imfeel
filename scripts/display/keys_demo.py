@@ -5,14 +5,19 @@ Display check: every page window of the **real demo**, docked, scrolls from the 
 Runs `imfeel.demo.build_runner` as `python -m imfeel.demo` builds it (the demo's own pages, fonts
 and style), and for each page in turn: focuses its window (`focus_window_at_next_frame`, which
 also brings its tab forward, as the left dock stacks four pages), puts the pointer on the
-window's own left margin (over no nested area), and presses PageDown, Down, End and Home through
-`io.add_key_event`. Measured from `scroll_window()`'s own answer: the scroll position moved by
-a page less a line / a line / to the foot / back to the top, and keyboard navigation stayed off.
+window's own left margin (over no nested area), and presses Down, Home, PageDown, Home, End and
+Home through `io.add_key_event`, each from where it must move (a short window reaches its foot on
+PageDown alone, so Down and End are never pressed after it). Measured from `scroll_window()`'s own
+answer: the scroll position moved by a line / a page less a line / to the foot / back to the top,
+and keyboard navigation stayed off.
 
 **Nothing is reported as checked that was not.** The run is small (`SIZE`, short on purpose) so
 every page has something to scroll. A page window whose content still fits is *not checked*: the
 check prints "N checked, M not checked", and exits non-zero unless that page is listed in
-`NOT_CHECKED` with the reason it cannot be (none are, now).
+`NOT_CHECKED` with the reason it cannot be (none are, now). A *key* is counted as checked only if
+the window had to move for it (its start was more than `TOL` from where it should end); otherwise
+it is reported "NOT checked" for that page and fails the run. Per-key totals are printed. End is
+pressed again while the foot grows under it, and the growth is stated.
 
 The `List` page also gets the check a window scroll cannot give: keyboard **row movement** in the
 10,000-row `list_view` itself (click a row, then Down, PageDown, End, Home, Shift+Down), read off
@@ -35,9 +40,11 @@ from imfeel import listview, scroll
 from imfeel.demo import PAGES, AppState, build_runner
 
 TOL = 1.5
-_common.MAX_FRAMES = 1600  # twelve pages, four keys each, and the list: more than the default
+_common.MAX_FRAMES = 2600  # twelve pages, four keys each, and the list: more than the default
 SIZE = (1400, 420)
 """Short, so that the small pages (Links, Shortcuts, imscribe stream, imscribe find) overflow."""
+KEYS = ("Down", "PageDown", "Home", "End")
+"""Counted per key. Home is pressed twice a page (back to the top after Down and after PageDown)."""
 NOT_CHECKED: dict[str, str] = {}
 """Page title -> why its window cannot be checked. A page not here and not checked fails the run."""
 
@@ -86,6 +93,7 @@ def main() -> int:
 
     checked: list[str] = []
     unchecked: list[str] = []
+    tally = Tally()
 
     def script(d: Driver) -> Iterator[int]:
         yield 30
@@ -114,32 +122,54 @@ def main() -> int:
                 )
                 continue
             checked.append(page.title)
-            line, pageh = s["line"], s["height"] - s["line"]
-            most = s["most"]
-            start = s["y"]
-            for name, key, want in (
-                ("PageDown", imgui.Key.page_down, min(start + pageh, most)),
-                ("Down", imgui.Key.down_arrow, min(start + pageh + line, most)),
-            ):
-                yield from tap(d, key)
-                d.check(
-                    abs(s["y"] - want) <= TOL,
-                    f"{page.title}: {name}",
-                    f"{s['y']:.1f}, wanted {want:.1f} of {most:.0f}",
-                )
-            foot_then = s["most"]
-            yield from tap(d, imgui.Key.end)
+            # Each key starts where it must move, and Home puts the window back on top for the
+            # next one: on a short window PageDown alone reaches the foot, so a Down or End pressed
+            # after it would pass whether or not the key did anything.
+            yield from press(
+                d,
+                s,
+                page.title,
+                tally,
+                "Down",
+                imgui.Key.down_arrow,
+                lambda y, w: min(y + w["line"], w["most"]),
+            )
+            yield from press(d, s, page.title, tally, "Home", imgui.Key.home, lambda y, w: 0.0)
+            yield from press(
+                d,
+                s,
+                page.title,
+                tally,
+                "PageDown",
+                imgui.Key.page_down,
+                lambda y, w: min(y + w["height"] - w["line"], w["most"]),
+            )
+            yield from press(d, s, page.title, tally, "Home", imgui.Key.home, lambda y, w: 0.0)
             # A page whose layout follows the scroll position (the Scroll area page sizes a nested
-            # area from what is left below it; the imscribe document lays out lazily) grows a little
-            # once it is scrolled. End must reach the foot as it stood when the key went down, and
-            # not pass the foot as it stands now.
+            # area from what is left below it; the imscribe document lays out lazily) grows once it
+            # is scrolled, so End is pressed again until the foot stops growing. The growth is
+            # stated, and the last press is the one judged against the foot as it then stands.
+            feet = [s["most"]]
+            for _ in range(6):
+                yield from press(
+                    d, s, page.title, tally, "End", imgui.Key.end, lambda y, w: w["most"]
+                )
+                if s["most"] <= feet[-1] + TOL:
+                    break
+                feet.append(s["most"])
+            if len(feet) > 1:
+                d.note(
+                    f"{page.title}: the foot grew under End, "
+                    + " -> ".join(f"{f:.0f}" for f in feet)
+                    + f" over {len(feet)} presses"
+                )
             d.check(
-                foot_then - TOL <= s["y"] <= s["most"] + TOL,
-                f"{page.title}: End goes to the foot",
-                f"{s['y']:.0f}, foot was {foot_then:.0f}, is {s['most']:.0f}",
+                s["most"] <= feet[-1] + TOL,
+                f"{page.title}: the foot stopped growing",
+                f"{feet[-1]:.0f}, now {s['most']:.0f}",
             )
             yield from tap(d, imgui.Key.home)
-            d.check(s["y"] == 0.0, f"{page.title}: Home goes to the top", f"{s['y']:.0f}")
+            d.check(s["y"] == 0.0, f"{page.title}: back at the top", f"{s['y']:.0f}")
             if page.key == "list":
                 yield from list_rows(d, app, s)
         d.check(not d.nav_keyboard(), "keyboard navigation off at the end")
@@ -147,12 +177,52 @@ def main() -> int:
             f"{len(checked)} page windows checked, {len(unchecked)} not checked"
             + (f" ({', '.join(unchecked)})" if unchecked else "")
         )
+        for k in KEYS:
+            n, missed = tally.checked[k], tally.unchecked[k]
+            d.note(
+                f"{k}: {n} checked, {len(missed)} not checked"
+                + (f" ({', '.join(missed)})" if missed else "")
+            )
 
     try:
         return play(runner, d, script)
     finally:
         scroll._service = original
         listview.list_view = original_list_view
+
+
+class Tally:
+    """Per key: how many presses were checked, and on which pages one was not."""
+
+    def __init__(self) -> None:
+        self.checked: dict[str, int] = {k: 0 for k in KEYS}
+        self.unchecked: dict[str, list[str]] = {k: [] for k in KEYS}
+
+
+def press(
+    d: Driver,
+    window: dict[str, Any],
+    page: str,
+    tally: Tally,
+    name: str,
+    key: imgui.Key,
+    want_of: Callable[[float, dict[str, Any]], float],
+) -> Iterator[int]:
+    """One key from where the window stands, counted as checked only if it had to move."""
+    start = window["y"]
+    want = want_of(start, window)
+    yield from tap(d, key)
+    if abs(want - start) <= TOL:
+        # Already there: the key could not be told from a key that did nothing.
+        tally.unchecked[name].append(page)
+        d.check(False, f"{page}: {name} NOT checked", f"from {start:.1f}, already at {want:.1f}")
+        return
+    tally.checked[name] += 1
+    d.check(
+        abs(window["y"] - want) <= TOL,
+        f"{page}: {name}",
+        f"{start:.1f} -> {window['y']:.1f}, wanted {want:.1f} of {window['most']:.0f}",
+    )
 
 
 def list_rows(d: Driver, app: AppState, window: dict[str, Any]) -> Iterator[int]:
