@@ -91,9 +91,7 @@ def script(d: Driver) -> Iterator[int]:
     d.move(*d.centre("Pane"))
     yield 8
     yield from tap(d, imgui.Key.page_down)
-    d.check(
-        s["y"] > 100.0, "popup closed: PageDown scrolls the pane again", f"scroll {s['y']:.1f}"
-    )
+    d.check(s["y"] > 100.0, "popup closed: PageDown scrolls the pane again", f"scroll {s['y']:.1f}")
     d.check(not d.nav_keyboard(), "keyboard navigation off at the end")
 
 

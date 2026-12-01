@@ -16,7 +16,9 @@ as a context manager with one answer to each:
   ends. Routed with `imgui.shortcut` (`shortcuts.shortcut`), never by turning
   keyboard navigation on. A text field being typed in keeps its keys. An area with
   nothing to scroll does not claim the keys by being hovered (the area around it gets
-  them).
+  them). **While a popup is open above it** (a combo's list, a context menu, a modal),
+  wherever the pointer is, it claims none: the keys are the popup's, or nobody's, and the
+  area behind a combo neither scrolls nor closes it when PageDown is pressed.
 - **Following ends at the scrollbar too**: a drag of the thumb or a click on the track
   that leaves the foot stops the follow; the area does not pin the foot while the bar
   is held.
@@ -158,6 +160,24 @@ def _pointer_over_here(extra: int) -> bool:
     return True
 
 
+def _popup_above() -> bool:
+    """
+    Whether a popup is open that is not the current window's own: a combo's list, a context menu,
+    a modal, opened from this window or another. The keys then belong to that popup (or to
+    nothing), not to the window beneath it, wherever the pointer is: pressing PageDown with a
+    combo open must not scroll the pane behind it, and the pane scrolling is not a reason for a
+    popup to close. False when the topmost open popup is the window this is called in (or the
+    window this child is in), which is a popup's own scrolling.
+    """
+    stack = imgui.get_current_context().open_popup_stack
+    if stack.size() == 0:
+        return False
+    top = stack[stack.size() - 1].window
+    if top is None:
+        return True  # opened this frame, its window not begun yet
+    return int(top.id_) != int(imgui.internal.get_current_window().root_window.id_)
+
+
 def follow_tail(following: bool) -> bool:
     """
     Pin the current window to its bottom until the user scrolls away (pptmstr's `follow_tail`).
@@ -269,7 +289,7 @@ def _service(
 
     target: float | None = None
     by: str | None = None
-    if keys and not typing:
+    if keys and not typing and not _popup_above():
         line = float(imgui.get_text_line_height_with_spacing())
         inner = window.inner_rect
         page = max(line, float(inner.max.y - inner.min.y) - PAGE_OVERLAP_LINES * line)

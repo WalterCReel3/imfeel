@@ -776,3 +776,40 @@ def test_a_short_area_keeps_the_keys_when_nothing_around_it_scrolls(ui: Sim) -> 
     settle(ui, rig, hover=INSIDE)
     assert press(ui, rig, imgui.Key.page_down) == 0.0
     assert rig.last.scroll_max_y == 0.0
+
+
+# -- a popup open above the area: its keys are its own -----------------------------------------
+
+
+@pytest.mark.parametrize("pointer", ["over_popup", "beside_popup"])
+def test_an_open_popup_keeps_the_keys_from_the_area_beneath(ui: Sim, pointer: str) -> None:
+    from imfeel import values
+
+    seen: dict[str, Any] = {"rect": (0.0, 0.0, 0.0, 0.0), "popup": False, "i": 0}
+
+    def combo() -> None:
+        imgui.set_next_item_width(120.0)
+        _, seen["i"] = values.combo("pick", seen["i"], [f"item {i}" for i in range(5)])
+        lo, hi = imgui.get_item_rect_min(), imgui.get_item_rect_max()
+        seen["rect"] = (float(lo.x), float(lo.y), float(hi.x), float(hi.y))
+        seen["popup"] = bool(imgui.is_popup_open("", imgui.PopupFlags_.any_popup_id.value))
+
+    rig = Rig()
+    rig.inside = combo  # after the rows: the area is scrolled to the foot, the combo on show
+    ui.frames(3, rig)
+    rig.start_at = 1.0e6
+    ui.frames(4, rig)
+    foot = rig.y
+    assert foot > 100.0
+    x0, y0, x1, y1 = seen["rect"]
+    ui.click(((x0 + x1) / 2, (y0 + y1) / 2), rig)
+    ui.frames(3, rig)
+    assert seen["popup"]
+    # The popup hangs below the combo, over the area's foot and past it.
+    ui.mouse_move(*(((x0 + x1) / 2, y1 + 30.0) if pointer == "over_popup" else (250.0, 100.0)))
+    ui.frames(3, rig)
+    for key in (imgui.Key.page_up, imgui.Key.home, imgui.Key.up_arrow):
+        ui.tap(key, rig, hold=2)
+        ui.frames(2, rig)
+        assert rig.y == foot, f"{key.name} moved the area under an open popup"
+        assert seen["popup"], f"{key.name} closed the popup"

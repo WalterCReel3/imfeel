@@ -551,3 +551,114 @@ def test_a_padded_area_still_scrolls_by_key(ui: Sim) -> None:
     rig = AreaRig(padding=(0.5, 0.0))
     area_settle(ui, rig, hover=(50.0, 100.0))
     assert press(ui, rig, imgui.Key.page_down) > 100.0
+
+
+# -- a popup open above the window: its keys are its own ------------------------------------------
+
+
+class ComboRig(Rig):
+    """
+    The `Rig` with a combo in it, and a record of its rect and of whether a popup is open.
+    `foot=False` puts the combo ahead of the rows, `foot=True` after them (so the window can be
+    scrolled to the foot with the combo still on show: a combo scrolled out of view closes).
+    """
+
+    def __init__(self, *, foot: bool = False, **kw: Any) -> None:
+        super().__init__(**kw)
+        self.rect = (0.0, 0.0, 0.0, 0.0)
+        self.popup = False
+        self.index = 0
+        if foot:
+            self.inside = self._combo
+        else:
+            self.before = self._combo
+
+    def _combo(self) -> None:
+        from imfeel import values
+
+        imgui.set_next_item_width(120.0)
+        _, self.index = values.combo("pick", self.index, [f"item {i}" for i in range(5)])
+        lo, hi = imgui.get_item_rect_min(), imgui.get_item_rect_max()
+        self.rect = (float(lo.x), float(lo.y), float(hi.x), float(hi.y))
+        self.popup = bool(imgui.is_popup_open("", imgui.PopupFlags_.any_popup_id.value))
+
+
+def open_combo(ui: Sim, rig: ComboRig) -> tuple[float, float, float, float]:
+    run(ui, rig, 3)
+    if rig.inside is not None:  # a combo at the foot: scroll there first
+        rig.start_at = 1.0e6
+        run(ui, rig, 4)
+    x0, y0, x1, y1 = rig.rect
+    ui.mouse_move((x0 + x1) / 2, (y0 + y1) / 2)
+    run(ui, rig, 2)
+    ui.mouse_button(0, True)
+    run(ui, rig, 1)
+    ui.mouse_button(0, False)
+    run(ui, rig, 3)
+    assert rig.popup, "the click should have opened the combo's popup"
+    return rig.rect
+
+
+_DOWN = [imgui.Key.page_down, imgui.Key.end, imgui.Key.down_arrow]
+_UP = [imgui.Key.page_up, imgui.Key.home, imgui.Key.up_arrow]
+
+
+@pytest.mark.parametrize("pointer", ["over_popup", "beside_popup"])
+@pytest.mark.parametrize(
+    ("foot", "key"),
+    [(False, k) for k in _DOWN] + [(True, k) for k in _UP],
+    ids=lambda v: v.name if isinstance(v, imgui.Key) else ("foot" if v else "top"),
+)
+def test_an_open_popup_keeps_the_keys_from_the_window_beneath(
+    ui: Sim, foot: bool, key: imgui.Key, pointer: str
+) -> None:
+    """The window is at one end, the combo open, and the key would move it away from there."""
+    rig = ComboRig(foot=foot)
+    x0, y0, x1, y1 = open_combo(ui, rig)
+    start = rig.y
+    # Over the popup's list (it hangs below the combo), or over the window's own rows beside it.
+    ui.mouse_move(*(((x0 + x1) / 2, y1 + 30.0) if pointer == "over_popup" else (280.0, 120.0)))
+    run(ui, rig, 3)
+    assert rig.popup
+    hovered = imgui.get_current_context().hovered_window
+    assert (hovered is not None and hovered.name.startswith("##Combo")) == (pointer == "over_popup")
+    tap(ui, rig, key)
+    assert rig.y == start, f"{key.name} moved the window under an open popup"
+    assert rig.popup, f"{key.name} closed the popup"
+
+
+def test_the_window_gets_its_keys_back_when_the_popup_closes(ui: Sim) -> None:
+    rig = ComboRig()
+    open_combo(ui, rig)
+    ui.mouse_move(*OTHER)  # a click elsewhere closes the popup
+    run(ui, rig, 2)
+    ui.mouse_button(0, True)
+    run(ui, rig, 1)
+    ui.mouse_button(0, False)
+    run(ui, rig, 3)
+    assert not rig.popup
+    ui.mouse_move(*INSIDE)
+    run(ui, rig, 3)
+    tap(ui, rig, imgui.Key.page_down)
+    assert rig.y == pytest.approx(PAGE)
+
+
+def test_a_popup_the_window_is_itself_scrolls_by_key(ui: Sim) -> None:
+    """The rule is for a popup above the window, not for a popup's own scrolling."""
+    seen: list[float] = []
+
+    def body() -> None:
+        imgui.open_popup("menu") if not imgui.is_popup_open("menu") else None
+        imgui.set_next_window_size(imgui.ImVec2(300.0, 150.0))
+        imgui.set_next_window_pos(imgui.ImVec2(8.0, 8.0))
+        if imgui.begin_popup("menu", SCROLL_WINDOW_FLAGS):
+            for i in range(100):
+                imgui.text(f"row {i}")
+            seen.append(scroll_window().scroll_y)
+            imgui.end_popup()
+
+    ui.frames(4, body, window=False)
+    ui.mouse_move(*INSIDE)
+    ui.frames(3, body, window=False)
+    tap(ui, body, imgui.Key.page_down)
+    assert seen[-1] == pytest.approx(PAGE)
