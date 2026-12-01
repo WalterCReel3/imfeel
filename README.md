@@ -57,6 +57,7 @@ No editable install is possible without a network, so the venv reuses another pr
 | `make shot` | screenshot the demo to `build/demo.png` (`SHOT=`, `ARGS=`) |
 | `make shots` | one screenshot per demo window into `build/shots/` |
 | `make display-checks` | run every `scripts/display/[a-z]*.py` on the real hello_imgui runner under `scripts/with_display.sh` (`CHECK=name` for one); each injects input through `io`, measures, and exits non-zero on a failed check. Not part of `make check`: it needs a display or the private Xvfb |
+| `make dist` | a wheel and an sdist of `HEAD` (the commit, not the working tree) into `dist/`, built twice and compared, held to what `pyproject.toml` describes; needs `build`, `hatchling` and `twine` in `.venv` |
 | `make clean` | remove caches and `build/` |
 
 `PY=` overrides the interpreter (default `./.venv/bin/python`).
@@ -66,6 +67,10 @@ No editable install is possible without a network, so the venv reuses another pr
 `make check` runs ruff, black, mypy (strict) and pytest. The suite is headless: `tests/harness.py` drives Dear ImGui with no window and no backend (simulated mouse, keys and wheel across frames; its docstring records exactly what works), and the scroll, list and shortcut tests drive real input through it, including a real imscribe `TypesetView` inside a `scroll_area`. `tests/test_demo.py` runs every demo page and checks that what each declares was drawn and that every default the library exports is declared by a page. One test opens a real window under a private Xvfb and is skipped unless `IMFEEL_TEST_SCREENSHOT=1`.
 
 `scripts/display/` holds one standalone script per behaviour that needs the real runner (`keys_pane.py`, `keys_nested.py`, `keys_demo.py` (every demo window, docked), `drag_edge.py`, `slider_keys.py`, `formula.py`, `find.py`); `make display-checks` runs them. They use the real window, docking and frame clock, with input injected through `io` as a backend would send it. **They are not a substitute for a person at a real display and pointer**, which nobody has used on the round-two work.
+
+## Releasing
+
+`docs/RELEASING.md` is the route to PyPI (imscribe's, for a pure-Python wheel): `scripts/make_dist.py`, `.github/workflows/release.yml` (a pushed tag `v0.1.0` publishes by Trusted Publishing; a manual run with `testpypi` ticked goes to TestPyPI) and `.github/workflows/ci.yml`. Everything that publishes is the owner's; the workflows have not been run on GitHub. The wheel was built and installed into a fresh venv offline and carries the vendored font and its licence. `README-pypi.md` is the page PyPI shows.
 
 ## Licence
 
