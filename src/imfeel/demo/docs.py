@@ -89,7 +89,8 @@ flowchart LR
 | prose | paragraphs |
 | code | fences |
 
-The `math` and `mermaid` fences above are shown as code: imfeel does not switch on imscribe's
-formula reader or a figure renderer (pptmstr draws them with its own, outside imscribe's
-default rendering).
+The `math` fence above is typeset as a display formula: imfeel reads markdown with imscribe's
+formula reader on (`fonts.read_markdown`), at pptmstr's scale. The `mermaid` fence stays code:
+neither imscribe nor imtypeset has a mermaid renderer (pptmstr draws one with its own optional
+extra).
 """

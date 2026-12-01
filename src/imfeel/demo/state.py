@@ -15,6 +15,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, TypeVar
 
+import imscribe
 from imgui_bundle import imgui
 
 from .. import extras, fonts, listview, palette, scroll, shortcuts, theme, widgets
@@ -32,6 +33,7 @@ MODULES: dict[str, Any] = {
     "theme": theme,
     "palette": palette,
     "fonts": fonts,
+    "imscribe": imscribe,
 }
 """The library's modules by the short name a page declares what it shows with."""
 
@@ -174,28 +176,45 @@ class Demo:
                 "set by imtypeset is not shown.",
             )
             return False
-        from imscribe import TypesetView
+        view = self.document_view(key, source)
+        assert view is not None
+        view.draw(palette=self.scribe()[1])
+        return True
 
+    def scribe(self) -> tuple[Any, Any]:
+        """imscribe's `Theme` for the rendering switch in force, and `Palette` for this palette."""
         app = self.app
         if app.scribe_theme is None or app.scribe_theme_for != app.rendering:
             app.scribe_theme = fonts.imscribe_theme(app.rendering)
             app.scribe_theme_for = app.rendering
             app.documents.clear()
-        scribe = app.scribe_palettes.get(self.palette)
-        if scribe is None:
-            scribe = app.scribe_palettes[self.palette] = fonts.imscribe_palette(self.palette)
+        palette = app.scribe_palettes.get(self.palette)
+        if palette is None:
+            palette = app.scribe_palettes[self.palette] = fonts.imscribe_palette(self.palette)
+        return app.scribe_theme, palette
+
+    def document_view(self, key: str, source: str) -> Any:
+        """
+        The kept `TypesetView` of `source` under `key` (made on first use, with formulas on and a
+        link handler), or None when imscribe is not drawing in this run.
+        """
+        if not self.typeset_ready():
+            return None
+        from imscribe import TypesetView
+
+        app = self.app
+        theme, palette = self.scribe()
         view = app.documents.get(key)
         if view is None:
             view = TypesetView(
-                fonts.read_markdown(source, app.scribe_theme),
-                theme=app.scribe_theme,
-                palette=scribe,
+                fonts.read_markdown(source, theme),
+                theme=theme,
+                palette=palette,
                 math=True,
                 on_link=lambda target: setattr(app, "followed", target),
             )
             app.documents[key] = view
-        view.draw(palette=scribe)
-        return True
+        return view
 
 
 def is_labelled(name: str, texts: Sequence[str]) -> bool:

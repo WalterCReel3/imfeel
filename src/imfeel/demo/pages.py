@@ -19,6 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from .controls import buttons, links, sections
+from .imscribe_features import diff_page, find_page, markdown_page, stream_page
 from .scrolling import list_page, scroll_page, shortcuts_page
 from .state import Demo
 from .text import text_and_fields
@@ -259,6 +260,81 @@ PAGES: tuple[Page, ...] = (
             "imscribe_palette",
             "BOLD_FILE",
         ),
+    ),
+    Page(
+        "markdown",
+        "imscribe markdown",
+        "center",
+        markdown_page,
+        _shows(
+            "imscribe",
+            "TypesetView",
+            "Theme",
+            "Palette",
+            "TypesetUnavailable",
+            "parse_markdown",
+            "MarkdownDocument",
+            "MarkdownText",
+            "MarkdownCode",
+            "MarkdownTable",
+            "MarkdownRule",
+            "MarkdownConverter",
+            "Description",
+            "ColumnAlign",
+            "Align",
+            "Spacing",
+            "DARK_PALETTE",
+            "DEFAULT_PALETTE",
+        )
+        | _shows(
+            "fonts",
+            "FORMULA_SCALE",
+            "FORMULA_LINES",
+            "FORMULA_AIR",
+            "FORMULA_AIR_PER_SCALE",
+            "FORMULA_SCALE_STEPS",
+            "formula_scale",
+            "math_fences_as_display",
+            "read_markdown",
+            "math_ready",
+        ),
+    ),
+    Page(
+        "stream",
+        "imscribe stream",
+        "center",
+        stream_page,
+        _shows("imscribe", "MarkdownStream", "TypesetStreamView"),
+    ),
+    Page(
+        "diff",
+        "imscribe diff",
+        "center",
+        diff_page,
+        _shows(
+            "imscribe",
+            "Diff",
+            "TypesetDiffView",
+            "DiffLayout",
+            "DiffPalette",
+            "SyntaxColour",
+            "language_for",
+            "FileDiff",
+            "Hunk",
+            "DiffRow",
+            "RowKind",
+            "TypesetDiffFences",
+            "HostFor",
+            "Hosted",
+            "HostedDiff",
+        ),
+    ),
+    Page(
+        "find",
+        "imscribe find",
+        "center",
+        find_page,
+        _shows("imscribe", "Finder", "FindIndex", "Match"),
     ),
 )
 

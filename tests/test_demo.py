@@ -13,6 +13,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
 
+import imscribe
 import pytest
 from imgui_bundle import imgui
 
@@ -21,6 +22,7 @@ from imfeel import extras, fonts, listview, palette, scroll, shortcuts, theme, w
 from imfeel.demo import PAGES, PAGES_BY_KEY, AppState, Demo, all_declared, build_runner
 from imfeel.demo import app as demo_app
 from imfeel.demo.docs import RENDERING_SAMPLE, long_document
+from imfeel.demo.imscribe_docs import NOT_SHOWN
 from imfeel.demo.state import MODULES, is_labelled
 from imfeel.demo.theming import scribe_palette_map
 from imfeel.fonts import load_typeset_fonts
@@ -57,6 +59,12 @@ NOT_A_DEFAULT: dict[str, str] = {
     "palette.mix": "a helper the derived inks are built with; shown through them",
     "palette.opaque8": "a helper the derived inks are built with; shown through them",
 }
+
+
+# imscribe's own public names the demo does not draw, each with its reason, kept beside the pages
+# (imscribe_docs.NOT_SHOWN) so the demo can print them: every other `imscribe.__all__` name is
+# declared and drawn by a page.
+NOT_A_DEFAULT.update(NOT_SHOWN)
 
 
 def exported(module: ModuleType, short: str) -> set[str]:
@@ -446,6 +454,7 @@ def test_the_modules_the_pages_draw_are_the_library_modules() -> None:
     assert MODULES == {
         "widgets": widgets, "extras": extras, "scroll": scroll, "listview": listview,
         "shortcuts": shortcuts, "theme": theme, "palette": palette, "fonts": fonts,
+        "imscribe": imscribe,
     }  # fmt: skip
     assert inspect.isfunction(widgets.button)
 
@@ -473,3 +482,126 @@ def test_a_screenshot_of_one_window_is_taken(tmp_path: Path) -> None:
     )  # fmt: skip
     assert done.returncode == 0, done.stdout + done.stderr
     assert out.read_bytes().startswith(b"\x89PNG")
+
+
+# -- the imscribe pages (round two, item 4) -------------------------------------------------------
+
+
+def test_every_public_imscribe_name_is_drawn_by_a_page_or_listed_with_a_reason() -> None:
+    declared = {n for p in PAGES for n in p.shows if n.startswith("imscribe.")}
+    listed = set(NOT_SHOWN)
+    everything = {f"imscribe.{n}" for n in imscribe.__all__}
+    assert everything == declared | listed
+    assert not declared & listed, "a name is both shown and listed as not shown"
+    assert all(len(reason) > 20 for reason in NOT_SHOWN.values())
+
+
+def _frame_page(
+    sim: Sim, app: AppState, key: str, frames: int = 1, mouse: tuple[float, float] | None = None
+) -> None:
+    page = PAGES_BY_KEY[key]
+
+    def body() -> None:
+        imgui.set_next_window_pos(imgui.ImVec2(0.0, 0.0))
+        imgui.set_next_window_size(imgui.ImVec2(800.0, 600.0))
+        imgui.begin(page.title, None, scroll.SCROLL_WINDOW_FLAGS)
+        demo_app.draw_page(app, page)
+        imgui.end()
+
+    if mouse is not None:
+        sim.mouse_move(*mouse)
+    sim.frames(frames, body, window=False)
+
+
+def test_the_stream_page_feeds_text_and_the_area_follows_the_tail(sim: Sim, app: AppState) -> None:
+    _frame_page(sim, app, "stream", 2)
+    state = app.pages["stream"]
+    state.rate = 6000.0  # the whole reply in a few frames
+    _frame_page(sim, app, "stream", 30)
+    assert state.pos > 300
+    labels = " ".join(app.labels["stream"][-12:])
+    assert "area following: True" in labels
+    scrolled = [t for t in app.labels["stream"] if t.startswith("fed ")][-1]
+    y, _, most = scrolled.split("scroll ")[1].partition(" / ")
+    assert float(y) == pytest.approx(float(most), abs=2.0) and float(most) > 0.0
+
+
+def test_the_stream_restarts(sim: Sim, app: AppState) -> None:
+    _frame_page(sim, app, "stream", 5)
+    state = app.pages["stream"]
+    state.rate = 6000.0
+    _frame_page(sim, app, "stream", 10)
+    assert state.pos > 0
+    state.rate = 1.0
+    state.key = None  # what the restart button sets
+    _frame_page(sim, app, "stream", 1)
+    assert state.pos < 100
+
+
+def test_the_diff_page_highlights_python_and_leaves_other_languages_plain(
+    sim: Sim, app: AppState
+) -> None:
+    from imfeel.demo.imscribe_features import python_syntax
+    from imfeel.palette import PPTMSTR, to_u32
+
+    with use_palette(PPTMSTR):
+        spans = python_syntax(["def f(x):  # note", '    return "s" + 12'], "python")
+        assert (0, 3, to_u32(PPTMSTR.syntax_keyword)) in spans[0]
+        assert any(c == to_u32(PPTMSTR.text_dim) for _, _, c in spans[0])  # the comment
+        kinds = {c for _, _, c in spans[1]}
+        assert {to_u32(PPTMSTR.syntax_string), to_u32(PPTMSTR.syntax_number)} <= kinds
+        assert python_syntax(["def f(x): pass"], "text") == [[]]
+    _frame_page(sim, app, "diff", 3)
+    state = app.pages["diff"]
+    assert state.view.row_count > 5
+    assert len(state.fenced.hosts) >= 1  # the fenced diff is held as a diff view (a Hosted)
+    state.side_by_side = True
+    _frame_page(sim, app, "diff", 3)
+    assert state.view.layout.name == "SIDE_BY_SIDE"
+
+
+def _find_state(sim: Sim, app: AppState) -> object:
+    _frame_page(sim, app, "find", 4)
+    return app.pages["find"]
+
+
+def test_find_matches_marks_and_scrolls_to_the_match(sim: Sim, app: AppState) -> None:
+    state = _find_state(sim, app)
+    assert state.aligned  # the view's texts are the ones the index was built from
+    # Type into the needle field, as a person does: click it, then the characters arrive.
+    x0, y0, x1, y1 = state.rects["needle"]
+    sim.mouse_move((x0 + x1) / 2, (y0 + y1) / 2)
+    _frame_page(sim, app, "find", 3)
+    sim.mouse_button(0, True)
+    _frame_page(sim, app, "find", 2)
+    sim.mouse_button(0, False)
+    _frame_page(sim, app, "find", 2)
+    sim.io.add_input_characters_utf8("the")
+    _frame_page(sim, app, "find", 4)
+    assert state.needle == "the"
+    assert state.found >= 2
+    assert len(state.finder.marks()) >= 2
+    first = state.finder.match
+    assert first is not None
+    # Next steps to the following match.
+    x0, y0, x1, y1 = state.rects["next"]
+    sim.mouse_move((x0 + x1) / 2, (y0 + y1) / 2)
+    _frame_page(sim, app, "find", 3)
+    sim.mouse_button(0, True)
+    _frame_page(sim, app, "find", 2)
+    sim.mouse_button(0, False)
+    _frame_page(sim, app, "find", 6)
+    second = state.finder.match
+    assert second is not None and (second.block, second.start) != (first.block, first.start)
+    assert state.scrolled_to >= 0.0
+
+
+def test_the_markdown_page_names_every_block_kind_the_document_holds(
+    sim: Sim, app: AppState
+) -> None:
+    _frame_page(sim, app, "markdown", 4)
+    text = " ".join(app.labels["markdown"])
+    for kind in ("MarkdownText", "MarkdownCode", "MarkdownTable", "MarkdownRule"):
+        assert kind in text
+    for formula in ("inline", "display"):
+        assert f"{formula}   state set" in text or f"{formula}  state set" in text
