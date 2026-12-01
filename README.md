@@ -4,7 +4,7 @@ Consistent look and feel for Dear ImGui apps in Python: a small library of conve
 
 **The demo is the specification.** `python -m imfeel.demo` shows every default the library sets, labelled with the convention it follows; a default that is not in the demo is not a default (`tests/test_demo.py` checks this mechanically).
 
-Status: the foundation and the first components are in, on branch `feat/foundation-and-demo` (not pushed; there is no remote). Nothing here has been drawn on a real display: screenshots are Xvfb under software GL, and interaction is exercised through simulated input in the tests. See `docs/DECISIONS.md` ("What was not verified").
+Status: the foundation and the first components are in, on branch `feat/foundation-and-demo` (repository: https://github.com/WalterCReel3/imfeel; not yet pushed). Nothing here has been drawn on a real display: screenshots are Xvfb under software GL, and interaction is exercised through simulated input in the tests. See `docs/DECISIONS.md` ("What was not verified").
 
 ## What is in it
 

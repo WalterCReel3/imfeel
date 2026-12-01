@@ -13,6 +13,9 @@ dependencies = [
     "imscribe>=0.2.0",
 ]
 
+[project.urls]
+Repository = "https://github.com/WalterCReel3/imfeel"
+
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
