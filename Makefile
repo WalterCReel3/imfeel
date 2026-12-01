@@ -5,7 +5,7 @@
 # only consumes imscribe and imtypeset as installed packages.
 
 .DEFAULT_GOAL := help
-.PHONY: help bootstrap test lint format format-file typecheck check demo shot shots display-checks clean
+.PHONY: help bootstrap test lint format format-file typecheck check demo shot shots display-checks dist clean
 
 VENV    ?= .venv
 PY      ?= $(VENV)/bin/python
@@ -97,6 +97,17 @@ display-checks:    ## run the real-display checks in scripts/display/ (CHECK=nam
 	  scripts/with_display.sh $(PY) $$f || status=1; \
 	done; \
 	exit $$status
+
+# A wheel and an sdist of a COMMIT (git archive; the working tree is not read), built twice and
+# compared, held to what pyproject.toml describes, with sha256 and requirement strings. Needs
+# `build` and `hatchling` in $(PY)'s interpreter (the dev extra); builds with no network.
+# `-P` keeps the repository's own build/ directory from being imported as the `build` package.
+# Nothing is pushed, tagged or uploaded: docs/RELEASING.md is the owner's part.
+DIST_DIR ?= dist
+DIST_REV ?= HEAD
+
+dist:              ## build a wheel and an sdist of HEAD (not the working tree) into dist/, twice, with sha256
+	$(PY) -P scripts/make_dist.py --out "$(DIST_DIR)" --rev "$(DIST_REV)" $(ARGS)
 
 clean:             ## remove caches and generated files
 	rm -rf .mypy_cache .ruff_cache .pytest_cache build dist
