@@ -102,7 +102,9 @@ from .scroll import (
 )
 from .shortcuts import Scope, copy_shortcut, escape_closes, shortcut
 from .theme import (
+    METRIC_SETS,
     METRICS,
+    ORBITAL_METRICS,
     Contrast,
     StyleMetrics,
     apply_style,
@@ -138,7 +140,7 @@ from .widgets import (
     small_button_width,
 )
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "CTRL_ENTER_SUBMITS",
@@ -204,6 +206,8 @@ __all__ = [
     "FRAME_FLOOR",
     "HOVERED_FLOOR",
     "METRICS",
+    "METRIC_SETS",
+    "ORBITAL_METRICS",
     "RGBA",
     "SELECTED_FLOOR",
     "TEXT_FLOOR",

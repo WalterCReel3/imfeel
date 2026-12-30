@@ -269,10 +269,11 @@ def formula_table(d: Demo, doc: Any) -> None:
 def selection_and_copy(d: Demo, view: Any, name: str) -> None:
     d.heading(f"selection and copy ({name})")
     d.convention(
-        "drag to select, double-click or Ctrl+A in a focused view for the whole text, Ctrl+C or "
-        "the button to copy: the view owns the selection (owns_selection) and puts selected_text "
-        "on the clipboard itself. A drag carried past the edge scrolls the scroll_area around it "
-        "(drag_scroll), with or without imscribe's own drag-edge branch."
+        "drag to select, double-click for a word, triple-click for a line, Ctrl+A for the whole "
+        "text of the view that last took the selection (owns_selection; not keyboard focus), "
+        "Ctrl+C or the button to copy: that view puts selected_text on the clipboard itself. A "
+        "drag carried past the edge scrolls the scroll_area around it (drag_scroll), with or "
+        "without imscribe's own drag-edge scroll (imscribe 0.3.0 and later)."
     )
     if widgets.small_button(f"select_all##{name}"):
         view.select_all()

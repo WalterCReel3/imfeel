@@ -218,6 +218,8 @@ PAGES: tuple[Page, ...] = (
             "use_palette",
             "resolve_palette",
             "METRICS",
+            "METRIC_SETS",
+            "ORBITAL_METRICS",
             "StyleMetrics",
             "MODAL_DIM",
         )

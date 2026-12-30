@@ -18,7 +18,10 @@ as a context manager with one answer to each:
   nothing to scroll does not claim the keys by being hovered (the area around it gets
   them). **While a popup is open above it** (a combo's list, a context menu, a modal),
   wherever the pointer is, it claims none: the keys are the popup's, or nobody's, and the
-  area behind a combo neither scrolls nor closes it when PageDown is pressed.
+  area behind a combo neither scrolls nor closes it when PageDown is pressed. The wheel is the
+  same: an upward wheel over (or beside) an open popup does not take a follow-tail area off its
+  foot, and a press on a popup does not begin a drag-edge scroll. A tooltip is not a popup
+  that takes input and does not count.
 - **Following ends at the scrollbar too**: a drag of the thumb or a click on the track
   that leaves the foot stops the follow; the area does not pin the foot while the bar
   is held.
@@ -31,9 +34,12 @@ as a context manager with one answer to each:
   proportional to the distance past the edge, bounded, per second (`io.delta_time`).
 
 **It works with imscribe's views whether or not they scroll themselves.** imscribe
-0.2.0's typeset view never scrolls during a drag. The branch that adds it
-(`fix/drag-edge-autoscroll`) scrolls the window it is drawn in from inside the view,
-with `set_scroll_y`, by the rule `edge_scroll` here repeats. So this area asks Dear
+0.2.0's typeset view never scrolls during a drag. From imscribe 0.3.0 the view does
+(`imscribe.ui.autoscroll`, switched off by the view's `autoscroll=False`): it scrolls
+the window it is drawn in from inside the view, with `set_scroll_y`, by the rule
+`edge_scroll` here repeats. imfeel keeps its own identical copy of that rule, though every
+imscribe its floor admits ships it; whether to import imscribe's instead is a later choice.
+So this area asks Dear
 ImGui whether a scroll is **already pending** on its window when it comes to scroll
 (`window.ScrollTarget`): if the view (or ImGui's own multi-select box-select) has asked,
 the area leaves it alone, and nothing scrolls twice. `drag_scroll=False` turns the
@@ -116,9 +122,10 @@ def edge_scroll(
     the same on a 30 Hz and a 240 Hz display, and a mouse held still past the edge scrolls
     every frame.
 
-    This is imscribe's `imscribe.ui.autoscroll.edge_scroll` (branch `fix/drag-edge-autoscroll`),
-    kept identical on purpose: where both scroll a window in the same frame they ask for the
-    same distance, and `scroll_area` yields to a scroll already asked for.
+    This is imscribe's `imscribe.ui.autoscroll.edge_scroll` (shipped in imscribe 0.3.0),
+    kept identical on purpose (a copy, though every imscribe the floor admits ships it: importing
+    imscribe's instead is a later choice): where both scroll a window in the same frame they ask
+    for the same distance, and `scroll_area` yields to a scroll already asked for.
     """
     if not (math.isfinite(mouse) and math.isfinite(delta_time)) or delta_time <= 0.0:
         return 0.0
@@ -172,9 +179,15 @@ def _popup_above() -> bool:
     stack = imgui.get_current_context().open_popup_stack
     if stack.size() == 0:
         return False
-    top = stack[stack.size() - 1].window
+    entry = stack[stack.size() - 1]
+    top = entry.window
     if top is None:
-        return True  # opened this frame, its window not begun yet
+        # Opened, its window not begun yet: that holds on the frame it opened (this area may be
+        # drawn before the popup's begin) and the next (opened after the begin's place in the
+        # code). An id opened and never begun keeps its entry with no window; past those two frames
+        # it is not a popup anyone sees, and it must not take the keys and the wheel from every
+        # area for good.
+        return int(imgui.get_frame_count()) - int(entry.open_frame_count) <= 1
     return int(top.id_) != int(imgui.internal.get_current_window().root_window.id_)
 
 
@@ -192,9 +205,10 @@ def follow_tail(following: bool) -> bool:
     foot, within `FOOT_TOLERANCE_PX`; a window with nothing to scroll is at its foot.
 
     Call inside the window or child it scrolls, after its content. The pointer counts as over the
-    window when it is over a child that does not scroll itself (`wheels_here`).
+    window when it is over a child that does not scroll itself (`wheels_here`). A wheel while a
+    popup is open above the window (`_popup_above`) is the popup's and does not end the follow.
     """
-    hovered = wheels_here()
+    hovered = wheels_here() and not _popup_above()
     wheel = imgui.get_io().mouse_wheel
     if following:
         if hovered and wheel > 0.0:
@@ -283,13 +297,16 @@ def _service(
     now = float(imgui.get_scroll_y())
     most = float(imgui.get_scroll_max_y())
     here = wheels_here()
+    # A popup open above the area (a combo's list, a context menu, a modal) owns the wheel as it
+    # owns the keys, wherever the pointer is; a tooltip is not on the popup stack and owns nothing.
+    above = _popup_above()
     typing = bool(io.want_text_input)
     # A scroll another party (an imscribe view, ImGui's box-select) already asked for this frame.
     pending = float(window.scroll_target.y) < _PENDING
 
     target: float | None = None
     by: str | None = None
-    if keys and not typing and not _popup_above():
+    if keys and not typing and not above:
         line = float(imgui.get_text_line_height_with_spacing())
         inner = window.inner_rect
         page = max(line, float(inner.max.y - inner.min.y) - PAGE_OVERLAP_LINES * line)
@@ -306,7 +323,15 @@ def _service(
             inside = inner.min.x <= mouse.x <= inner.max.x and inner.min.y <= mouse.y <= inner.max.y
             # A view that takes the press (imscribe's invisible button) is active by now,
             # which would make the window read as not hovered: ask past an active item.
-            over = _pointer_over_here(imgui.HoveredFlags_.allow_when_blocked_by_active_item.value)
+            # A popup opened from this window counts as part of it to Dear ImGui's hover test
+            # (its popup hierarchy), so a press on the popup would read as a press on the area:
+            # `no_popup_hierarchy` leaves the popup out. A press beside the popup is not
+            # recorded either (the area is not hovered while a popup has the focus; see
+            # tests/test_scroll_popup.py).
+            over = _pointer_over_here(
+                imgui.HoveredFlags_.allow_when_blocked_by_active_item.value
+                | imgui.HoveredFlags_.no_popup_hierarchy.value
+            )
             storage.set_bool(storage_press, bool(over and inside))
         if not imgui.is_mouse_down(left):
             storage.set_bool(storage_press, False)
@@ -322,7 +347,7 @@ def _service(
     if follow:
         # Stored as 0 (the user left the foot) or 1 (engaged); unset is engaged.
         following = storage.get_int(storage_follow, 1) != 0
-        wheel_up = here and io.mouse_wheel > 0.0
+        wheel_up = here and not above and io.mouse_wheel > 0.0
         # Dear ImGui moves the thumb itself (a drag, or a click on the track). That is the
         # user leaving the foot as much as the wheel is; pinning the foot over it would win
         # every frame, so while the bar is held the area does not pin at all.

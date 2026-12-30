@@ -27,7 +27,7 @@ from imgui_bundle import hello_imgui, imgui
 from .. import fonts
 from ..palette import DEFAULT_THEME, THEMES, to_imvec4
 from ..scroll import SCROLL_WINDOW_FLAGS, scroll_window
-from ..theme import apply_style, use_palette
+from ..theme import METRIC_SETS, apply_style, use_palette
 from .pages import PAGES, Page
 from .scrolling import remember_window_scroll
 from .state import AppState, Demo
@@ -117,7 +117,12 @@ def build_runner(
 
     def before_frame() -> None:
         if app.dirty:
-            apply_style(app.palette)
+            apply_style(
+                app.palette,
+                metrics=METRIC_SETS[app.metrics_name],
+                scale=app.scale,
+                scale_fonts=True,  # so the combo can go from 2 back to 1
+            )
             hello_imgui.get_runner_params().imgui_window_params.background_color = to_imvec4(
                 app.palette.bg
             )

@@ -12,6 +12,8 @@ from ..palette import scrollbar_alphas, to_imvec4
 from .docs import long_document
 from .state import AppState, Demo
 
+LIST_ROWS = 10_000
+
 
 @dataclass
 class ScrollState:
@@ -34,6 +36,11 @@ class ListState:
     native_edge: bool = False
     changes: int = 0
     opened_row: int = -1
+    rows: list[int] = field(default_factory=lambda: list(range(LIST_ROWS)))
+    """The rows' ids (what a row *is*); the selection follows them, not their positions."""
+    next_id: int = LIST_ROWS
+    activated: int = -1
+    activations: int = 0
 
 
 @dataclass
@@ -67,6 +74,14 @@ def scroll_page(d: Demo) -> None:
         "follow_tail stays at the foot until you scroll up; a drag carried past the edge scrolls "
         "it, faster the further out. Works with imscribe views whether or not they scroll "
         "themselves."
+    )
+    d.convention(
+        "a popup open above a scroll_area or scroll_window (a combo's list, a context menu, a "
+        "modal) owns the keys wherever the pointer is: the area claims none. The wheel over the "
+        "popup does not end follow_tail, and a press on it does not begin a drag-edge scroll "
+        "(a press beside it is not recorded either). Dear ImGui's own wheel beside a non-modal "
+        "combo still scrolls the window and closes the combo. A tooltip is not a popup here: it "
+        "does not block."
     )
     _, s.follow = imgui.checkbox("follow_tail", s.follow)
     imgui.same_line()
@@ -154,8 +169,9 @@ def scroll_page(d: Demo) -> None:
     d.convention(
         "pixels a second = EDGE_BASE_SPEED + EDGE_GAIN x the distance past the edge, at most "
         "EDGE_MAX_SPEED, times the frame time (at most EDGE_MAX_FRAME_S): the same drag scrolls "
-        "the same at any frame rate. It is imscribe's own rule on its drag-edge branch, kept "
-        "identical so that where both scroll in one frame they ask for the same distance; the "
+        "the same at any frame rate. It is imscribe's own rule (imscribe.ui.autoscroll, from "
+        "imscribe 0.3.0), kept as imfeel's own copy, identical so that where both scroll in one "
+        "frame they ask for the same distance; the "
         "area leaves a scroll already asked for this frame alone."
     )
     dt = 1.0 / 60.0
@@ -201,34 +217,76 @@ def list_page(d: Demo) -> None:
         "the list is focused or hovered, without turning keyboard navigation on. A selected row "
         "has a 3 px bar in focus. 10,000 rows are a window of rows (ListClipper)."
     )
+    d.convention(
+        "a double-click on a row, or Enter (or the keypad's) on the cursor row when the list is "
+        "focused or hovered, calls on_activate(index): it is not a change of the selection, "
+        "Enter does not repeat, a text field being typed in keeps Enter, and keys=False turns "
+        "Enter off with the other keys (the double-click stays)."
+    )
+    d.convention(
+        "a Ctrl+double-click activates on the mouse release, not the press, and never activates "
+        "a row it deselected: Ctrl+click toggles a selected row off on the release, and that "
+        "row is not activated. A plain or Shift double-click activates on the press."
+    )
+    d.convention(
+        "give list_view ids (one hashable per row) and the selection, anchor and cursor follow "
+        "the ids: insert or delete a row above and the same items stay selected; a deleted "
+        "selected row leaves the selection. Without ids, rows are indices, as before."
+    )
+    d.convention(
+        "with ids, an index the app writes through Selection (select, set_only, toggle, "
+        "set_range, select_all, clear, anchor, cursor) means the list as it is now, after its "
+        "own inserts and deletes, and is not renumbered; an index it reads means the list as "
+        "list_view last drew it. A selection the app did not touch is renumbered by id. "
+        "retain_below is not a write. Without ids, rows are indices."
+    )
+    d.convention(
+        "a popup open above the list (a combo's list, a context menu, a modal) owns the row keys "
+        "and Enter wherever the pointer is: they do nothing while it is open. list_view has no "
+        "follow-tail; the wheel over the popup is the popup's. A tooltip does not block."
+    )
     _, s.single = imgui.checkbox("single", s.single)
     imgui.same_line()
     _, s.keys = imgui.checkbox("keys", s.keys)
     imgui.same_line()
     _, s.native_edge = imgui.checkbox("native_edge_scroll", s.native_edge)
-    if widgets.small_button("select all 10,000"):
-        s.selection.select_all(10_000)
+    if widgets.small_button(f"select all {len(s.rows):,}"):
+        s.selection.select_all(len(s.rows))
     imgui.same_line()
     if widgets.small_button("clear"):
         s.selection.clear()
+    # The selection's indices are the list as list_view drew it last frame, which is s.rows now.
+    above = s.selection.indices()[0] if s.selection else 0
+    imgui.same_line()
+    if widgets.small_button("insert a row above the selection"):
+        s.rows.insert(above, s.next_id)
+        s.next_id += 1
+    imgui.same_line()
+    if widgets.small_button("delete the row above the selection") and above > 0:
+        del s.rows[above - 1]
     height = max(em(10.0), imgui.get_content_region_avail().y - em(10.0))
     drawn = [0]
 
     def row(index: int, selected: bool) -> None:
         drawn[0] += 1
         top = imgui.get_cursor_pos_y()
-        imgui.text(f"Row {index:05d}")
+        item = s.rows[index]
+        imgui.text(f"Row {item:05d}")
         imgui.same_line(em(7.0))
         tone = p.text if selected else p.text_dim
-        imgui.text_colored(to_imvec4(tone), "selected" if selected else f"item {index * 7 % 1000}")
+        imgui.text_colored(to_imvec4(tone), "selected" if selected else f"item {item * 7 % 1000}")
         imgui.same_line(em(14.0))
         imgui.set_cursor_pos_y(top - em(0.1875))  # a 22 px button centred in a 28 px row
         if widgets.small_button(f"open##{index}"):
-            s.opened_row = index
+            s.opened_row = item
+
+    def activate(index: int) -> None:
+        s.activated = s.rows[index]
+        s.activations += 1
 
     if listview.list_view(
         "##rows",
-        10_000,
+        len(s.rows),
         row,
         s.selection,
         (0.0, height),
@@ -237,16 +295,20 @@ def list_page(d: Demo) -> None:
         native_edge_scroll=s.native_edge,
         border=True,
         palette=p,
+        ids=s.rows,
+        on_activate=activate,
     ):
         s.changes += 1
     d.shows("listview", "list_view", "Selection", "MULTI_SELECT_FLAGS")
     d.constants("listview", ("MULTI_SELECT_FLAGS",))
     sel = s.selection
     d.line(
-        f"selected: {len(sel)} of 10,000   anchor {sel.anchor}   cursor {sel.cursor}   "
+        f"selected: {len(sel)} of {len(s.rows):,}   anchor {sel.anchor}   cursor {sel.cursor}   "
         f"changes: {s.changes}   rows drawn this frame: {drawn[0]}"
     )
-    d.line(f"first selected: {sel.indices()[:10]}")
+    d.line(f"first selected: rows {sel.ids()[:10]} (at positions {sel.indices()[:10]})")
+    last = s.activated if s.activations else "-"
+    d.line(f"last activated: row {last}   activations: {s.activations}")
     d.line(f"a button in a row (allow_overlap) was pressed on row: {s.opened_row}")
     d.constants("listview", ("ROW_HEIGHT_EMS", "ROW_PADDING_X_EMS", "ROW_EDGE_BAR_EMS"))
 

@@ -103,7 +103,7 @@ def test_what_pyproject_says_the_wheel_and_the_sdist_hold() -> None:
 def test_the_dependencies_and_urls_are_what_the_release_was_asked_for() -> None:
     project = _pyproject()["project"]
     assert "imgui-bundle==1.92.900" in project["dependencies"]
-    assert "imscribe>=0.2.0" in project["dependencies"]
+    assert "imscribe>=0.3.0" in project["dependencies"]
     assert project["urls"]["Repository"] == "https://github.com/WalterCReel3/imfeel"
     assert project["name"] == "imfeel"
     # A classifier names a Python that has been run: 3.11 only, until CI's other legs are green.
@@ -274,7 +274,7 @@ def _git(where: Path, *args: str) -> str:
 _TREE = {
     "pyproject.toml": (
         '[project]\nname = "imfeel"\nversion = "9.8.7"\n'
-        'dependencies = [\n    "imgui-bundle==1.92.900",\n    "imscribe>=0.2.0",\n]\n'
+        'dependencies = [\n    "imgui-bundle==1.92.900",\n    "imscribe>=0.3.0",\n]\n'
     ),
     "src/imfeel/__init__.py": '"""committed"""\n__version__ = "9.8.7"\n',
     "src/imfeel/py.typed": "",

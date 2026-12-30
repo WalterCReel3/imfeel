@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import threading
 from collections.abc import Iterator
 
@@ -38,8 +39,11 @@ from imfeel.palette import (
     to_imvec4,
 )
 from imfeel.theme import (
+    METRIC_SETS,
     METRICS,
     MODAL_DIM,
+    ORBITAL_METRICS,
+    StyleMetrics,
     apply_style,
     current_palette,
     resolve_palette,
@@ -93,6 +97,245 @@ def test_scale_multiplies_every_em_value(sim: Sim) -> None:
     assert s.window_border_size == 1.0  # a hairline stays one
     with pytest.raises(ValueError):
         apply_style(PPTMSTR, scale=0.0)
+
+
+def style_snapshot(style: imgui.Style) -> list[tuple[str, object]]:
+    """Every public number, vector and colour of a style, in name order."""
+    items: list[tuple[str, object]] = []
+    for name in sorted(dir(style)):
+        if name.startswith("_") or name.endswith("_"):
+            continue
+        value = getattr(style, name)
+        if isinstance(value, imgui.ImVec2):
+            items.append((name, (value.x, value.y)))
+        elif isinstance(value, (bool, int, float)):
+            items.append((name, value))
+    for col in imgui.Col_:
+        if col.name != "count":
+            v = style.color_(col)
+            items.append((col.name, (v.x, v.y, v.z, v.w)))
+    return items
+
+
+def style_digest(style: imgui.Style) -> str:
+    return hashlib.sha256(repr(style_snapshot(style)).encode()).hexdigest()[:16]
+
+
+# Taken from `apply_style(palette, scale=)` at 3b54529 (before `metrics=`), on a fresh
+# `imgui.Style()`, over every attribute `style_snapshot` reads.
+GOLDEN_AT_3B54529 = {
+    (1.0, "pptmstr"): "ca7a1b63556fef27",
+    (1.0, "pptmstr_light"): "29082326bc955dca",
+    (1.0, "pptmstr_high_contrast"): "630090a0d996ec7b",
+    (1.0, "cyberpunk"): "970be7cb0360dd83",
+    (1.0, "plain"): "9e60f9061be5ba67",
+    (1.25, "pptmstr"): "8212dbaf9915514c",
+    (1.25, "pptmstr_light"): "8904d83711e0a6a0",
+    (1.25, "pptmstr_high_contrast"): "c33712d2b16ed96e",
+    (1.25, "cyberpunk"): "c018302bbce9561f",
+    (1.25, "plain"): "354d6afe8db9b3b4",
+}
+
+
+@pytest.mark.parametrize(("scale", "name"), list(GOLDEN_AT_3B54529))
+def test_the_default_metrics_give_the_style_of_3b54529_exactly(
+    sim: Sim, scale: float, name: str
+) -> None:
+    """No `metrics=`: every style value is what it was. (`scale_fonts=False` at 1.25: the one
+    new write, `font_scale_main` at a scale other than 1, is the only difference; tested below.)
+    At 1.0 the default call writes nothing new, on a fresh style and on a used one."""
+    style = imgui.Style()
+    apply_style(THEMES[name], scale=scale, scale_fonts=False, style=style)
+    assert style_digest(style) == GOLDEN_AT_3B54529[(scale, name)]
+    if scale == 1.0:
+        fresh = imgui.Style()
+        apply_style(THEMES[name], style=fresh)
+        assert style_digest(fresh) == GOLDEN_AT_3B54529[(scale, name)]
+        used = imgui.Style()
+        used.font_scale_main = 1.5  # a host-modified style: untouched by the default call
+        apply_style(THEMES[name], style=used)
+        assert used.font_scale_main == 1.5
+
+
+def test_metrics_are_data() -> None:
+    assert METRICS == StyleMetrics()
+    assert hash(METRICS) == hash(StyleMetrics())
+    assert {METRICS: 1}[StyleMetrics()] == 1
+    wide = METRICS.with_(scrollbar_size=2.0)
+    assert wide.scrollbar_size == 2.0 and METRICS.scrollbar_size == 1.0
+    assert wide.frame_padding == METRICS.frame_padding
+    with pytest.raises(AttributeError):
+        METRICS.scrollbar_size = 2.0  # type: ignore[misc]
+    with pytest.raises(TypeError):
+        METRICS.with_(scrollbar_width=2.0)
+    assert METRIC_SETS == {"pptmstr": METRICS, "orbital": ORBITAL_METRICS}
+
+
+def test_orbital_metrics_give_orbitals_pixels_at_scale_one(sim: Sim) -> None:
+    """orbital's pixels (orbital/theme.py apply_style); hello_imgui's theme where it sets none."""
+    style = imgui.Style()
+    apply_style(PPTMSTR, metrics=ORBITAL_METRICS, style=style)
+    assert (style.window_rounding, style.child_rounding) == (0.0, 0.0)
+    assert (style.frame_rounding, style.grab_rounding, style.tab_rounding) == (2.0, 2.0, 0.0)
+    assert style.scrollbar_rounding == 0.0
+    assert (style.window_border_size, style.frame_border_size) == (1.0, 1.0)
+    assert v2(style.window_padding) == (8.0, 8.0)
+    assert v2(style.frame_padding) == (7.0, 4.0)
+    assert v2(style.item_spacing) == (8.0, 5.0)
+    assert v2(style.cell_padding) == (6.0, 3.0)
+    assert (style.scrollbar_size, style.grab_min_size) == (12.0, 10.0)
+    # not set by orbital: what hello_imgui's default theme (darcula_darker) leaves, measured
+    stock = imgui.Style()
+    assert style.popup_rounding == 3.0 and stock.popup_rounding == 0.0  # hello_imgui's theme
+    assert style.scrollbar_padding == stock.scrollbar_padding == 2.0
+    assert style.popup_border_size == stock.popup_border_size == 1.0
+    assert style.child_border_size == stock.child_border_size == 1.0
+
+
+def test_metrics_do_not_change_the_colours(sim: Sim) -> None:
+    a, b = imgui.Style(), imgui.Style()
+    apply_style(CYBERPUNK, style=a)
+    apply_style(CYBERPUNK, metrics=ORBITAL_METRICS, style=b)
+    colours = [n for n in style_snapshot(a) if n[0] in {c.name for c in imgui.Col_}]
+    assert colours == [n for n in style_snapshot(b) if n[0] in {c.name for c in imgui.Col_}]
+
+
+def test_scale_scales_the_supplied_metrics(sim: Sim) -> None:
+    style = imgui.Style()
+    apply_style(PPTMSTR, metrics=ORBITAL_METRICS, scale=2.0, style=style)
+    assert v2(style.frame_padding) == (14.0, 8.0)
+    assert style.scrollbar_size == 24.0
+    assert style.frame_rounding == 4.0
+    assert style.frame_border_size == 1.0  # a hairline stays one
+    assert v2(style.item_spacing) == (16.0, 10.0)
+
+
+def test_an_outlined_palette_keeps_the_larger_of_its_outline_and_the_metrics_border(
+    sim: Sim,
+) -> None:
+    style = imgui.Style()
+    apply_style(PPTMSTR_HIGH_CONTRAST, metrics=ORBITAL_METRICS, style=style)
+    assert (style.frame_border_size, style.popup_border_size) == (1.0, 1.0)
+    assert style.child_border_size == 2.0
+    thick = METRICS.with_(frame_border_size=3.0, outline_size=2.0)
+    apply_style(PPTMSTR_HIGH_CONTRAST, metrics=thick, style=style)
+    assert style.frame_border_size == 3.0 and style.popup_border_size == 2.0
+    apply_style(PPTMSTR, metrics=thick, style=style)  # not outlined: only the metrics' own
+    assert style.frame_border_size == 3.0 and style.popup_border_size == 0.0
+
+
+def test_scale_also_sets_the_font_scale(sim: Sim) -> None:
+    style = imgui.Style()
+    apply_style(PPTMSTR, scale=1.5, style=style)
+    assert style.font_scale_main == 1.5
+    apply_style(PPTMSTR, scale_fonts=True, style=style)  # back at 1: the font follows
+    assert style.font_scale_main == 1.0
+    style.font_scale_main = 1.25  # an app that owns the field says so
+    apply_style(PPTMSTR, scale=2.0, scale_fonts=False, style=style)
+    assert style.font_scale_main == 1.25
+    assert style.scrollbar_size == 32.0  # sizes still scale
+
+
+def test_orbital_unset_values_are_what_hello_imgui_default_theme_gives(sim: Sim) -> None:
+    """The fields orbital leaves unset, measured from hello_imgui's default tweaked theme."""
+    from imgui_bundle import hello_imgui
+
+    tweaked = hello_imgui.RunnerParams().imgui_window_params.tweaked_theme
+    hello_imgui.apply_tweaked_theme(tweaked)
+    themed = imgui.get_style()
+    px = {
+        "popup_rounding": ORBITAL_METRICS.popup_rounding,
+        "scrollbar_padding": ORBITAL_METRICS.scrollbar_padding,
+    }
+    for name, ems in px.items():
+        assert getattr(themed, name) == ems * 16, name
+    assert themed.popup_border_size == ORBITAL_METRICS.popup_border_size
+    assert themed.child_border_size == ORBITAL_METRICS.child_border_size
+
+
+def test_font_scale_main_is_left_to_the_host_by_default(sim: Sim) -> None:
+    style = imgui.Style()
+    style.font_scale_main = 1.5  # an app's "Font scale" slider
+    apply_style(PPTMSTR, style=style)
+    assert style.font_scale_main == 1.5  # as at 3b54529
+    apply_style(PPTMSTR, scale=1.25, style=style)  # default: scale != 1 scales the fonts
+    assert style.font_scale_main == 1.25
+    style.font_scale_main = 1.5
+    apply_style(PPTMSTR, scale_fonts=True, style=style)  # how an app goes back to 1
+    assert style.font_scale_main == 1.0
+    apply_style(PPTMSTR, scale=2.0, scale_fonts=False, style=style)
+    assert style.font_scale_main == 1.0  # False never writes it
+    style.font_scale_main = 1.5
+    apply_style(PPTMSTR, scale=2.0, scale_fonts=False, style=style)
+    assert style.font_scale_main == 1.5
+
+
+def test_style_metrics_keeps_its_0_1_0_positional_order() -> None:
+    import dataclasses
+
+    # The 14 fields of `StyleMetrics` at 0.1.0, in order, from
+    # `git show 3b54529:src/imfeel/theme.py`. A literal, not a git read: CI checks out at
+    # depth 1, where that commit is not there.
+    names_010 = [
+        "window_padding",
+        "frame_padding",
+        "item_spacing",
+        "cell_padding",
+        "frame_rounding",
+        "popup_rounding",
+        "scrollbar_rounding",
+        "scrollbar_size",
+        "scrollbar_padding",
+        "grab_min_size",
+        "window_border_size",
+        "child_border_size",
+        "child_border_size_outlined",
+        "outline_size",
+    ]
+    names = [f.name for f in dataclasses.fields(StyleMetrics)]
+    assert names[: len(names_010)] == names_010
+    assert set(names) - set(names_010) == {
+        "grab_rounding",
+        "tab_rounding",
+        "frame_border_size",
+        "popup_border_size",
+    }
+
+
+def test_the_fonts_scale_with_the_metrics_in_a_frame(sim: Sim) -> None:
+    """`em()`, a pushed base size and `small_button`'s text all grow with `font_scale_main`."""
+    from imfeel import widgets
+
+    def measure() -> tuple[float, float, float]:
+        def body() -> tuple[float, float, float]:
+            base = float(imgui.get_font_size())
+            imgui.push_font(None, 14.0)
+            pushed = float(imgui.get_font_size())
+            imgui.pop_font()
+            widgets.small_button("x")
+            return base, pushed, float(imgui.get_item_rect_size().y)
+
+        sim.frame(body)  # the font size takes the new scale at the frame's start
+        return sim.frame(body)  # type: ignore[no-any-return]
+
+    apply_style(PPTMSTR)
+    base1, pushed1, small1 = measure()
+    apply_style(PPTMSTR, scale=2.0)
+    base2, pushed2, small2 = measure()
+    assert base2 == 2 * base1
+    assert pushed1 == 14.0 and pushed2 == 28.0
+    assert small2 == pytest.approx(2 * small1, abs=2.0)
+    assert fonts.em(1.0, base2) == 2 * fonts.em(1.0, base1)
+
+
+def test_apply_style_never_writes_the_keyboard_navigation_flags(sim: Sim) -> None:
+    io = imgui.get_io()
+    for flags in (0, NAV):
+        io.config_flags = (io.config_flags & ~NAV) | flags
+        before = io.config_flags
+        for name, metrics in METRIC_SETS.items():
+            apply_style(PPTMSTR_HIGH_CONTRAST, metrics=metrics, scale=1.5)
+            assert io.config_flags == before, name
 
 
 def test_apply_style_sets_the_palette_colours(sim: Sim) -> None:
