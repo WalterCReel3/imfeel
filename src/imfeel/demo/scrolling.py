@@ -224,9 +224,21 @@ def list_page(d: Demo) -> None:
         "Enter off with the other keys (the double-click stays)."
     )
     d.convention(
+        "a Ctrl+double-click activates on the mouse release, not the press, and never activates "
+        "a row it deselected: Ctrl+click toggles a selected row off on the release, and that "
+        "row is not activated. A plain or Shift double-click activates on the press."
+    )
+    d.convention(
         "give list_view ids (one hashable per row) and the selection, anchor and cursor follow "
         "the ids: insert or delete a row above and the same items stay selected; a deleted "
         "selected row leaves the selection. Without ids, rows are indices, as before."
+    )
+    d.convention(
+        "with ids, an index the app writes through Selection (select, set_only, toggle, "
+        "set_range, select_all, clear, anchor, cursor) means the list as it is now, after its "
+        "own inserts and deletes, and is not renumbered; an index it reads means the list as "
+        "list_view last drew it. A selection the app did not touch is renumbered by id. "
+        "retain_below is not a write. Without ids, rows are indices."
     )
     d.convention(
         "a popup open above the list (a combo's list, a context menu, a modal) owns the row keys "

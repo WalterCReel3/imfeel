@@ -6,7 +6,6 @@ import asyncio
 import hashlib
 import threading
 from collections.abc import Iterator
-from pathlib import Path
 
 import pytest
 from imgui_bundle import imgui
@@ -273,19 +272,26 @@ def test_font_scale_main_is_left_to_the_host_by_default(sim: Sim) -> None:
 
 def test_style_metrics_keeps_its_0_1_0_positional_order() -> None:
     import dataclasses
-    import re
-    import subprocess
 
-    old = subprocess.run(
-        ["git", "show", "3b54529:src/imfeel/theme.py"],
-        capture_output=True,
-        text=True,
-        cwd=Path(__file__).parent,
-    )
-    if old.returncode != 0:  # a source tree without the history (an sdist)
-        pytest.skip("3b54529 is not in this checkout")
-    body = old.stdout.split("class StyleMetrics:", 1)[1].split("METRICS =", 1)[0]
-    names_010 = re.findall(r"^    (\w+): ", body, re.M)
+    # The 14 fields of `StyleMetrics` at 0.1.0, in order, from
+    # `git show 3b54529:src/imfeel/theme.py`. A literal, not a git read: CI checks out at
+    # depth 1, where that commit is not there.
+    names_010 = [
+        "window_padding",
+        "frame_padding",
+        "item_spacing",
+        "cell_padding",
+        "frame_rounding",
+        "popup_rounding",
+        "scrollbar_rounding",
+        "scrollbar_size",
+        "scrollbar_padding",
+        "grab_min_size",
+        "window_border_size",
+        "child_border_size",
+        "child_border_size_outlined",
+        "outline_size",
+    ]
     names = [f.name for f in dataclasses.fields(StyleMetrics)]
     assert names[: len(names_010)] == names_010
     assert set(names) - set(names_010) == {
