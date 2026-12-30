@@ -72,7 +72,7 @@ def text_and_fields(d: Demo) -> None:
     )
     d.shows("extras", "ellipsis", "ellipsis_by", "flat_line")
     _, s.chars = imgui.slider_int("path chars", s.chars, 10, 60)
-    imgui.text(extras.path_tail("/home/wreel/.pptmstr/worktrees/imfeel/feat-foundation", s.chars))
+    imgui.text(extras.path_tail("/home/me/.pptmstr/worktrees/imfeel/feat-foundation", s.chars))
     d.shows("extras", "path_tail")
     d.constants("extras", ("ELLIPSIS", "PATH_ELLIPSIS"))
 

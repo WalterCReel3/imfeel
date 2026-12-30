@@ -32,7 +32,7 @@ help:              ## this list
 #   1. python3 -m venv .venv
 #   2. echo <a site-packages that has imgui-bundle 1.92.900, imscribe, imtypeset, pytest, ruff,
 #      black and mypy> > .venv/lib/python3.11/site-packages/deps.pth
-#      (this tree used pptmstr's: /home/wreel/Source/pptmstr/.venv/lib/python3.11/site-packages)
+#      (this tree used pptmstr's: ~/Source/pptmstr/.venv/lib/python3.11/site-packages)
 #   3. echo <this worktree>/src > .venv/lib/python3.11/site-packages/imfeel_src.pth
 #
 # With network, instead: `.venv/bin/pip install -e '.[dev]'`.
