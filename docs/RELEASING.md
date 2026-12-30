@@ -129,7 +129,7 @@ differ are refused too.
   is held to the stricter rule). The commits were not re-checked against their tags here.
 - **`skip-existing: true` on both upload jobs**, as imscribe has it, with the same cost (see
   "After publishing").
-- **The first release is `0.1.0`, `Development Status :: 3 - Alpha`.** Round three makes the next one `0.2.0`, same status (the new API is additive and one default moved: `apply_style` writes `font_scale_main`, see `docs/DECISIONS.md`).
+- **The first release is `0.1.0`, `Development Status :: 3 - Alpha`.** Round three makes the next one `0.2.0`, same status (the new API is additive and one behaviour moved: `apply_style(p, scale=s)` with `s != 1.0` also scales Dear ImGui's fonts (`style.font_scale_main`), while `apply_style(p)` is unchanged; see `docs/DECISIONS.md`).
 
 ## What was not run
 
