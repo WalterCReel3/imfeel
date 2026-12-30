@@ -45,7 +45,7 @@ from imgui_bundle import imgui
 
 from .fonts import em
 from .palette import Palette, to_u32
-from .scroll import scroll_area, wheels_here
+from .scroll import _popup_above, scroll_area, wheels_here
 from .shortcuts import Scope, shortcut
 from .theme import resolve_palette
 
@@ -337,10 +337,11 @@ def list_view(
     The list is a `scroll_area` (one scrollbar policy, drag-edge scrolling while a box-select
     is carried past the edge), so a 10,000-row list is a window of those rows, not 10,000
     items. `size` is `begin_child`'s, in pixels. `single=True` allows one selected row.
-    `keys=False` turns the keyboard off. `row_height` is in ems. A box-select carried past the
-    edge scrolls the list by imfeel's one rule (`scroll.edge_scroll`, the same as a document's
-    drag-selection), not Dear ImGui's, which is about three times as fast and its own;
-    `native_edge_scroll=True` gives that back.
+    `keys=False` turns the keyboard off, and so does a popup open above the list (a combo's
+    list, a context menu, a modal): its keys and Enter are the popup's. `row_height` is in ems.
+    A box-select carried past the edge scrolls the list by imfeel's one rule
+    (`scroll.edge_scroll`, the same as a document's drag-selection), not Dear ImGui's, which
+    is about three times as fast and its own; `native_edge_scroll=True` gives that back.
 
     The cursor is inside the row when `row` is called, at its leading padding and centred on
     its height; whatever it draws is over the row's own highlight. Everything the row
@@ -397,7 +398,10 @@ def list_view(
         want_row: int | None = None
         activate: int | None = None
         sync_anchor = renumbered  # the rows moved under Dear ImGui's own range source
-        if keys and not imgui.get_io().want_text_input:
+        # A popup open above the list (a combo's list, a context menu, a modal) owns the keys,
+        # wherever the pointer is: `wheels_here()` is true over a popup opened from a row, so it
+        # cannot tell. A tooltip is not a popup and owns nothing.
+        if keys and not imgui.get_io().want_text_input and not _popup_above():
             cursor = selection.cursor
             if cursor is None and selection:
                 cursor = selection.indices()[0]
