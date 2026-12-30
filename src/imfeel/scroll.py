@@ -18,7 +18,10 @@ as a context manager with one answer to each:
   nothing to scroll does not claim the keys by being hovered (the area around it gets
   them). **While a popup is open above it** (a combo's list, a context menu, a modal),
   wherever the pointer is, it claims none: the keys are the popup's, or nobody's, and the
-  area behind a combo neither scrolls nor closes it when PageDown is pressed.
+  area behind a combo neither scrolls nor closes it when PageDown is pressed. The wheel is the
+  same: an upward wheel over (or beside) an open popup does not take a follow-tail area off its
+  foot, and a press on a popup does not begin a drag-edge scroll. A tooltip is not a popup
+  that takes input and does not count.
 - **Following ends at the scrollbar too**: a drag of the thumb or a click on the track
   that leaves the foot stops the follow; the area does not pin the foot while the bar
   is held.
@@ -192,9 +195,10 @@ def follow_tail(following: bool) -> bool:
     foot, within `FOOT_TOLERANCE_PX`; a window with nothing to scroll is at its foot.
 
     Call inside the window or child it scrolls, after its content. The pointer counts as over the
-    window when it is over a child that does not scroll itself (`wheels_here`).
+    window when it is over a child that does not scroll itself (`wheels_here`). A wheel while a
+    popup is open above the window (`_popup_above`) is the popup's and does not end the follow.
     """
-    hovered = wheels_here()
+    hovered = wheels_here() and not _popup_above()
     wheel = imgui.get_io().mouse_wheel
     if following:
         if hovered and wheel > 0.0:
@@ -283,13 +287,16 @@ def _service(
     now = float(imgui.get_scroll_y())
     most = float(imgui.get_scroll_max_y())
     here = wheels_here()
+    # A popup open above the area (a combo's list, a context menu, a modal) owns the wheel as it
+    # owns the keys, wherever the pointer is; a tooltip is not on the popup stack and owns nothing.
+    above = _popup_above()
     typing = bool(io.want_text_input)
     # A scroll another party (an imscribe view, ImGui's box-select) already asked for this frame.
     pending = float(window.scroll_target.y) < _PENDING
 
     target: float | None = None
     by: str | None = None
-    if keys and not typing and not _popup_above():
+    if keys and not typing and not above:
         line = float(imgui.get_text_line_height_with_spacing())
         inner = window.inner_rect
         page = max(line, float(inner.max.y - inner.min.y) - PAGE_OVERLAP_LINES * line)
@@ -306,7 +313,14 @@ def _service(
             inside = inner.min.x <= mouse.x <= inner.max.x and inner.min.y <= mouse.y <= inner.max.y
             # A view that takes the press (imscribe's invisible button) is active by now,
             # which would make the window read as not hovered: ask past an active item.
-            over = _pointer_over_here(imgui.HoveredFlags_.allow_when_blocked_by_active_item.value)
+            # A popup opened from this window counts as part of it to Dear ImGui's hover test
+            # (its popup hierarchy), so a press on the popup would read as a press on the area:
+            # `no_popup_hierarchy` leaves the popup out. A press beside it, which also closes
+            # it, is still the area's.
+            over = _pointer_over_here(
+                imgui.HoveredFlags_.allow_when_blocked_by_active_item.value
+                | imgui.HoveredFlags_.no_popup_hierarchy.value
+            )
             storage.set_bool(storage_press, bool(over and inside))
         if not imgui.is_mouse_down(left):
             storage.set_bool(storage_press, False)
@@ -322,7 +336,7 @@ def _service(
     if follow:
         # Stored as 0 (the user left the foot) or 1 (engaged); unset is engaged.
         following = storage.get_int(storage_follow, 1) != 0
-        wheel_up = here and io.mouse_wheel > 0.0
+        wheel_up = here and not above and io.mouse_wheel > 0.0
         # Dear ImGui moves the thumb itself (a drag, or a click on the track). That is the
         # user leaving the foot as much as the wheel is; pinning the foot over it would win
         # every frame, so while the bar is held the area does not pin at all.

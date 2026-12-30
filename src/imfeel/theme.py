@@ -21,15 +21,22 @@ that had already imported it.
 
 Metrics are in ems of the UI font (`fonts.BASE_FONT_PX`, 16 px) and converted at
 `scale`: at `scale=1.0` they are exactly pptmstr's pixels (docs/DEFAULTS.md 3.3).
+
+**An app supplies its own metrics beside its palette:** `apply_style(palette, metrics=...)`
+takes a `StyleMetrics`, a frozen value (`METRICS` is pptmstr's, the default;
+`ORBITAL_METRICS` is orbital's; `METRIC_SETS` names both). `StyleMetrics.with_` makes a
+variant. Metrics are data like a palette: nothing reads them from a global, and they
+never touch `io.config_flags`.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from types import MappingProxyType
 
 from imgui_bundle import imgui
 
@@ -64,26 +71,71 @@ from .palette import (
 class StyleMetrics:
     """
     The `ImGuiStyle` sizes imfeel sets, in ems of the UI font (pixels at 16 in
-    the comments). A frozen value so the demo prints exactly what is applied.
+    the comments). A frozen value, so it is hashable and the demo prints exactly what is
+    applied; `with_` makes a changed copy. The defaults are pptmstr's (`METRICS`).
     """
 
     window_padding: tuple[float, float] = (0.5, 0.5)  # (8, 8)
     frame_padding: tuple[float, float] = (0.5625, 0.375)  # (9, 6): a button is 28 px tall
     item_spacing: tuple[float, float] = (0.5, 0.375)  # (8, 6)
     cell_padding: tuple[float, float] = (0.375, 0.1875)  # (6, 3)
-    frame_rounding: float = 0.3125  # 5 (also grab and tab rounding)
+    frame_rounding: float = 0.3125  # 5
+    grab_rounding: float = 0.3125  # 5
+    tab_rounding: float = 0.3125  # 5
     popup_rounding: float = 0.25  # 4
     scrollbar_rounding: float = 0.5  # 8
     scrollbar_size: float = 1.0  # 16
     scrollbar_padding: float = 0.1875  # 3
     grab_min_size: float = 0.625  # 10
     window_border_size: float = 1.0  # px, not ems: a hairline stays a hairline
+    frame_border_size: float = 0.0  # px; an `outlined` palette raises it to `outline_size`
+    popup_border_size: float = 0.0  # px; likewise
     child_border_size: float = 1.0  # px; `outlined` palettes: 2
     child_border_size_outlined: float = 2.0
     outline_size: float = 1.0  # px: frame and popup border on an `outlined` palette
 
+    def with_(self, **changes: object) -> StyleMetrics:
+        """A copy with `changes` (field names as keywords); an unknown name is a `TypeError`."""
+        return replace(self, **changes)  # type: ignore[arg-type]
+
 
 METRICS = StyleMetrics()
+"""pptmstr's metrics: what `apply_style` applies unless given others."""
+
+ORBITAL_METRICS = StyleMetrics(
+    window_padding=(0.5, 0.5),  # orbital.theme:apply_style window_padding ImVec2(8, 8)
+    frame_padding=(0.4375, 0.25),  # frame_padding ImVec2(7, 4)
+    item_spacing=(0.5, 0.3125),  # item_spacing ImVec2(8, 5)
+    cell_padding=(0.375, 0.1875),  # cell_padding ImVec2(6, 3)
+    frame_rounding=0.125,  # frame_rounding 2.0
+    grab_rounding=0.125,  # grab_rounding 2.0
+    tab_rounding=0.0,  # tab_rounding 0.0
+    popup_rounding=0.0,  # not set by orbital: Dear ImGui's default, 0
+    scrollbar_rounding=0.0,  # scrollbar_rounding 0.0
+    scrollbar_size=0.75,  # scrollbar_size 12.0
+    scrollbar_padding=0.125,  # not set by orbital: Dear ImGui's default, 2
+    grab_min_size=0.625,  # grab_min_size 10.0
+    window_border_size=1.0,  # window_border_size 1.0
+    frame_border_size=1.0,  # frame_border_size 1.0
+    popup_border_size=1.0,  # not set by orbital: Dear ImGui's default, 1
+    child_border_size=1.0,  # not set by orbital: Dear ImGui's default, 1
+)
+"""
+orbital's metrics, in ems of imfeel's 16 px UI font (so exactly orbital's pixels at
+`scale=1.0`). Source: `orbital/theme.py: apply_style` (`~/Source/orbital`, read only), which
+sets window_rounding 0, child_rounding 0, frame_rounding 2, grab_rounding 2, tab_rounding 0,
+scrollbar_rounding 0, window_border_size 1, frame_border_size 1, window_padding (8, 8),
+frame_padding (7, 4), item_spacing (8, 5), cell_padding (6, 3), scrollbar_size 12 and
+grab_min_size 10. What it leaves unset (popup_rounding, scrollbar_padding, popup_border_size,
+child_border_size) is Dear ImGui's own default, taken here so that an app on these metrics looks
+as orbital does. orbital's are pixels with no font behind them; here they are ems of imfeel's
+16 px font, so they are orbital's only while that is the UI font (or scaled with it).
+"""
+
+METRIC_SETS: Mapping[str, StyleMetrics] = MappingProxyType(
+    {"pptmstr": METRICS, "orbital": ORBITAL_METRICS}
+)
+"""The shipped metrics by name, as `palette.THEMES` is the shipped palettes."""
 
 MODAL_DIM = (0.0, 0.0, 0.0, 0.45)
 """
@@ -166,17 +218,36 @@ def style_colours(palette: Palette) -> tuple[tuple[imgui.Col_, RGBA], ...]:
     )
 
 
-def apply_style(palette: Palette, *, scale: float = 1.0, style: imgui.Style | None = None) -> None:
+def apply_style(
+    palette: Palette,
+    *,
+    metrics: StyleMetrics = METRICS,
+    scale: float = 1.0,
+    scale_fonts: bool = True,
+    style: imgui.Style | None = None,
+) -> None:
     """
-    Push `palette` into `ImGuiStyle` (the current context's, or `style`), once.
+    Push `palette` and `metrics` into `ImGuiStyle` (the current context's, or `style`), once.
 
-    Rounding is flat frames at 0.3125 em with popups at 0.25, scrollbars 0.5; no
-    rounding on windows and children. An `outlined` palette (high contrast) keeps
-    a 1 px outline on frames and popups and a 2 px child border; the others have
+    `metrics` defaults to pptmstr's (`METRICS`); `ORBITAL_METRICS` or a `with_` copy is how an
+    app supplies its own. Rounding is flat frames at 0.3125 em with popups at 0.25,
+    scrollbars 0.5; no rounding on windows and children. An `outlined` palette (high
+    contrast) keeps an outline of `metrics.outline_size` on frames and popups and a 2 px child
+    border; a frame or popup border the metrics ask for themselves (`frame_border_size`,
+    `popup_border_size`: orbital's) is kept, the larger of the two. The others have
     none, and tell a field from its pane by `dock_well` and a button by its tint.
 
-    `scale` multiplies every em value (1.0 is pptmstr's pixels at a 16 px font).
-    It is **not** the DPI factor: hello_imgui applies that to fonts itself.
+    `scale` multiplies every em value (1.0 is pptmstr's pixels at a 16 px font) **and the
+    fonts**: with `scale_fonts` (the default) it also sets `style.font_scale_main` to
+    `scale`, so Dear ImGui's own text (labels, `fonts.em`, `small_button`'s 0.875 em text,
+    anything pushed with `push_font(None, size)`) grows with the padding it sits in. It
+    **leaves typeset text alone**: an imscribe view sets its text at the sizes of the
+    `Theme` it is given, in Dear ImGui's units, and does not follow `font_scale_main`
+    (imscribe `theme` module docstring, "Which size a theme expects"); a host scales it by
+    building `imscribe_theme(RenderingConfig(scale=scale))` again. `scale_fonts=False`
+    scales sizes only and leaves `font_scale_main` as the host set it, which is what to pass
+    when the app owns that field. `scale` is **not** the DPI factor: hello_imgui applies
+    that to fonts itself (`style.font_scale_dpi`), and the two multiply.
 
     Does not touch `io.config_flags`, so keyboard navigation stays as the host
     chose it (off by default; pptmstr keeps it off on purpose).
@@ -184,7 +255,7 @@ def apply_style(palette: Palette, *, scale: float = 1.0, style: imgui.Style | No
     if not scale > 0.0:
         raise ValueError(f"scale must be positive, got {scale!r}")
     target = imgui.get_style() if style is None else style
-    m = METRICS
+    m = metrics
     outlined = palette.outlined
 
     def px2(pair: tuple[float, float]) -> imgui.ImVec2:
@@ -193,13 +264,13 @@ def apply_style(palette: Palette, *, scale: float = 1.0, style: imgui.Style | No
     target.window_rounding = 0.0
     target.child_rounding = 0.0
     target.frame_rounding = _px(m.frame_rounding, scale)
-    target.grab_rounding = _px(m.frame_rounding, scale)
-    target.tab_rounding = _px(m.frame_rounding, scale)
+    target.grab_rounding = _px(m.grab_rounding, scale)
+    target.tab_rounding = _px(m.tab_rounding, scale)
     target.popup_rounding = _px(m.popup_rounding, scale)
     target.scrollbar_rounding = _px(m.scrollbar_rounding, scale)
     target.window_border_size = m.window_border_size
-    target.popup_border_size = m.outline_size if outlined else 0.0
-    target.frame_border_size = m.outline_size if outlined else 0.0
+    target.popup_border_size = max(m.popup_border_size, m.outline_size if outlined else 0.0)
+    target.frame_border_size = max(m.frame_border_size, m.outline_size if outlined else 0.0)
     target.child_border_size = m.child_border_size_outlined if outlined else m.child_border_size
     target.window_padding = px2(m.window_padding)
     target.frame_padding = px2(m.frame_padding)
@@ -208,6 +279,8 @@ def apply_style(palette: Palette, *, scale: float = 1.0, style: imgui.Style | No
     target.scrollbar_size = _px(m.scrollbar_size, scale)
     target.scrollbar_padding = _px(m.scrollbar_padding, scale)
     target.grab_min_size = _px(m.grab_min_size, scale)
+    if scale_fonts:
+        target.font_scale_main = scale
 
     for slot, colour in style_colours(palette):
         target.set_color_(slot, to_imvec4(colour))
@@ -369,6 +442,8 @@ def use_palette(palette: Palette) -> Iterator[Palette]:
 
 __all__ = [
     "METRICS",
+    "METRIC_SETS",
+    "ORBITAL_METRICS",
     "Contrast",
     "MODAL_DIM",
     "StyleMetrics",
