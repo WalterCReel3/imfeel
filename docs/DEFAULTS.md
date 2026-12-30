@@ -1271,13 +1271,13 @@ imscribe):
 
 ## 12. Round three: additions
 
-Added by task `r3-docs2` from the code at the tip of `feat/round-3` and the board results of `r3-list`, `r3-popup-wheel`, `r3-metrics`, `r3-list-popup` and `r3-imscribe04`. Every default below is shown, labelled, in the demo (`python -m imfeel.demo`: the List, Scroll area and Theme windows). **Nothing here was looked at on a real display**; the tests drive simulated input.
+Added by task `r3-docs2` from the code at the tip of `feat/round-3` and the board results of `r3-list`, `r3-popup-wheel`, `r3-metrics`, `r3-list-popup` and `r3-imscribe04`. Every default below is shown, labelled, in the demo (`python -m imfeel.demo`: the List, Scroll area and Theme windows). **Nothing here was looked at on a real display**; the tests drive simulated input. Revised after the round-three review (`cfec4fa`, `d364a0b`, `9ac99bf`): 12.2 to 12.5 say where the first text was corrected.
 
 ### 12.1 `list_view` activation (imfeel's, no pptmstr source)
 
 | input | does | when |
 |---|---|---|
-| double-click on a row | `on_activate(index)` of the clicked row | the pointer is on the row itself (the row's selectable is Dear ImGui's hovered item), not on a button the row drew; always on, **also with `keys=False`** |
+| double-click on a row | `on_activate(index)` of the clicked row | the pointer is on the row itself (the row's selectable is Dear ImGui's hovered item), not on a button the row drew; always on, **also with `keys=False`**; with Ctrl held it activates on the release, and only if the row is still selected (12.5) |
 | Enter or keypad Enter | `on_activate(cursor)` | the list is focused or hovered (`shortcut(Scope.WINDOW, hovered=wheels_here())`, as the other keys); the cursor row is selected (with no cursor yet, the first selected row); not while a text field wants the keyboard; **off with `keys=False`**; one call per press, no repeat |
 | a popup open above the list | neither Enter nor the row keys act | see 12.2 |
 
@@ -1285,21 +1285,23 @@ Activation is a call, not a change of the selection, so `list_view`'s return val
 
 ### 12.2 The popup rule
 
-A popup open above a window (a combo's list, a context menu, a modal) owns that window's **wheel, press and keys**, wherever the pointer is:
+A popup open above a window (a combo's list, a context menu, a modal) owns that window's **keys** wherever the pointer is, and its **wheel and press** when the pointer is over the popup (a press beside it is not recorded, below):
 
 | | with a popup open above | source |
 |---|---|---|
 | `scroll_area` / `scroll_window` keys | none claimed | `scroll._service` (round two, `_popup_above()`) |
 | wheel: ends follow-tail | **no** (an upward wheel over the popup is the popup's) | round three |
-| press: begins a drag-edge scroll | **no** if the press is on the popup (`HoveredFlags_.no_popup_hierarchy`); a press beside it still is the area's | round three |
+| press: begins a drag-edge scroll | **no** if the press is on the popup (`HoveredFlags_.no_popup_hierarchy`); **a press beside it is not recorded either** (the area is not hovered while a popup has the focus, and `allow_when_blocked_by_active_item` does not get past a popup), so a drag from there does not scroll (corrected: the first text said it "still is the area's"; `test_a_press_beside_a_popup_is_not_recorded_so_a_drag_below_does_not_scroll`, which passes at the old code too) | round three |
 | `list_view` row keys and Enter | none | round three (`listview` imports `scroll._popup_above`) |
 | a **tooltip** | **does not block**: it is not on the popup stack, so wheel and keys reach the area | tested |
 
-Not covered: Dear ImGui's own wheel beside a non-modal combo's list scrolls the window and closes the combo (follow-up (h), `docs/FOR-COORDINATOR.md`). *Demo: a `Convention:` label states the rule on the Scroll page (`scroll_page`) and on the List page (`list_page`), both in `src/imfeel/demo/scrolling.py`; it is also stated in the `scroll` and `list_view` docstrings and tested (`tests/test_scroll_popup.py`, `tests/test_list_popup.py`). The demo has no live popup demonstration, only the label.*
+**A popup entry with no window counts only for two frames.** `_popup_above()` treats a top entry with no window as a popup while `get_frame_count() - open_frame_count <= 1`: the frame it opened (its window is not begun yet) plus **one frame of slack** for a popup whose begin comes after the area in the code. An id opened and never begun stays on Dear ImGui's popup stack without a window, and before this rule it blocked every area's keys and wheel for good (`test_a_popup_opened_and_never_begun_does_not_silence_the_area_for_good`). **The +1 is not pinned by any test.**
+
+Not covered: Dear ImGui's own wheel beside a non-modal combo's list scrolls the window and closes the combo (follow-up (h), `docs/FOR-COORDINATOR.md`). *Demo: a `Convention:` label states the rule on the Scroll page (`scroll_page`) and on the List page (`list_page`), both in `src/imfeel/demo/scrolling.py` (they claim the keys wherever the pointer is, and the wheel and press only over the popup; the List page adds that `list_view` has no follow-tail); it is also stated in the `scroll` and `list_view` docstrings and tested (`tests/test_scroll_popup.py`, `tests/test_list_popup.py`). The demo has no live popup demonstration, only the label.*
 
 ### 12.3 Metrics sets (`StyleMetrics`, `METRIC_SETS`)
 
-`apply_style(palette, metrics=METRICS | ORBITAL_METRICS | a with_ copy, scale=1.0)`. Ems at the 16 px UI font; px = ems x 16 x `scale` (whole pixels, half up). The pptmstr column is 3.3's table (source `pptmstr theme.py:apply_style`). The orbital column's source is `orbital/theme.py: apply_style` where a value is given; **"default" means orbital sets nothing and Dear ImGui's own default is taken** (measured from `imgui.Style()` by the builder), so an orbital app looks as orbital does.
+`apply_style(palette, metrics=METRICS | ORBITAL_METRICS | a with_ copy, scale=1.0)`. Ems at the 16 px UI font; px = ems x 16 x `scale` (whole pixels, half up). The pptmstr column is 3.3's table (source `pptmstr theme.py:apply_style`). The orbital column's source is `orbital/theme.py: apply_style` where a value is given; **"default" means orbital sets nothing and what it gets is hello_imgui's default tweaked theme, `darcula_darker`** (`orbital/app.py` never sets `tweaked_theme`), measured headless on imgui-bundle 1.92.900 with `hello_imgui.apply_tweaked_theme(RunnerParams().imgui_window_params.tweaked_theme)` on a fresh context. For `scrollbar_padding`, `popup_border_size` and `child_border_size` that equals Dear ImGui's own default; **`popup_rounding` does not (3 px there, 0 in the stock style)**. orbital itself was not run, and that hello_imgui applies the theme before orbital's `post_init` styles over it is read, not run.
 
 | `StyleMetrics` field | pptmstr em (px) | orbital em (px) | orbital's source |
 |---|---|---|---|
@@ -1310,29 +1312,29 @@ Not covered: Dear ImGui's own wheel beside a non-modal combo's list scrolls the 
 | `frame_rounding` | 0.3125 (5) | 0.125 (2) | `frame_rounding 2.0` |
 | `grab_rounding` | 0.3125 (5) | 0.125 (2) | `grab_rounding 2.0` |
 | `tab_rounding` | 0.3125 (5) | 0 (0) | `tab_rounding 0.0` |
-| `popup_rounding` | 0.25 (4) | 0 (0) | default |
+| `popup_rounding` | 0.25 (4) | 0.1875 (3) | default (hello_imgui's theme: 3; stock Dear ImGui: 0) |
 | `scrollbar_rounding` | 0.5 (8) | 0 (0) | `scrollbar_rounding 0.0` |
 | `scrollbar_size` | 1.0 (16) | 0.75 (12) | `scrollbar_size 12.0` |
-| `scrollbar_padding` | 0.1875 (3) | 0.125 (2) | default |
+| `scrollbar_padding` | 0.1875 (3) | 0.125 (2) | default (the same, 2) |
 | `grab_min_size` | 0.625 (10) | 0.625 (10) | `grab_min_size 10.0` |
 | `window_border_size` (px) | 1 | 1 | `window_border_size 1.0` |
 | `frame_border_size` (px) | 0 (an `outlined` palette: 1) | 1 | `frame_border_size 1.0` |
-| `popup_border_size` (px) | 0 (an `outlined` palette: 1) | 1 | default |
-| `child_border_size` (px) | 1 (`outlined`: 2) | 1 | default |
+| `popup_border_size` (px) | 0 (an `outlined` palette: 1) | 1 | default (the same, 1) |
+| `child_border_size` (px) | 1 (`outlined`: 2) | 1 | default (the same, 1) |
 | `child_border_size_outlined` (px) | 2 | 2 | (the field's default) |
 | `outline_size` (px) | 1 | 1 | (the field's default) |
 
-Also set, in both and not a `StyleMetrics` field: `window_rounding` 0 and `child_rounding` 0 (orbital sets both to 0.0 too). An `outlined` palette uses the **larger** of the metrics' frame or popup border and `outline_size`. Not carried from orbital: ImPlot padding (`orbital/ui/telemetry.py: style_implot`, not `ImGuiStyle`). *Basis: orbital's file read and its values grepped by this author, and `ORBITAL_METRICS` read in `src/imfeel/theme.py`; the test `tests/test_theme.py` asserts the pixels at scale 1 (the builder's run). Demo: the Theme window's `metrics` combo, its px table beside the ems, and the `Convention:` label naming `orbital/theme.py apply_style`.*
+Also set, in both and not a `StyleMetrics` field: `window_rounding` 0 and `child_rounding` 0 (orbital sets both to 0.0 too). An `outlined` palette uses the **larger** of the metrics' frame or popup border and `outline_size`. Not carried from orbital: ImPlot padding (`orbital/ui/telemetry.py: style_implot`, not `ImGuiStyle`). The four 0.1.0-era fields are first and in 0.1.0 order; **`grab_rounding`, `tab_rounding`, `frame_border_size` and `popup_border_size` are the last four fields of `StyleMetrics`**, so a positional `StyleMetrics(...)` written against 0.1.0 keeps its meaning (tested against the 0.1.0 field names from `git show 3b54529:src/imfeel/theme.py`). orbital's pixels are exact at `scale=1.0` whatever font the text uses (ems of the constant `BASE_FONT_PX`). *Basis: orbital's file read and its values grepped by this author, and `ORBITAL_METRICS` read in `src/imfeel/theme.py`; the test `tests/test_theme.py` asserts the pixels at scale 1 (the builder's run). Demo: the Theme window's `metrics` combo, its px table beside the ems, and the `Convention:` label naming `orbital/theme.py apply_style`.*
 
 ### 12.4 `scale` and fonts
 
 | `apply_style` argument | default | effect |
 |---|---|---|
 | `scale` | 1.0 | multiplies every em value |
-| `scale_fonts` | **True** | also sets `style.font_scale_main = scale`; `False` leaves `font_scale_main` as the host set it |
+| `scale_fonts` | **None** | `None`: sets `style.font_scale_main = scale` only when `scale != 1.0`, so `apply_style(palette)` leaves a host's `font_scale_main` alone and is byte-identical to `3b54529`; `True`: always sets it (how an app goes from 2.0 back to 1.0; the demo's `before_frame` passes it); `False`: never sets it |
 
-At scale 2 (headless, imgui-bundle 1.92.900, the builder's run): font 13 to 26 px, `fonts.em(1)` 13 to 26, `small_button`'s pushed 14 px text to 28, its height 22 to 42. **Typeset text does not follow**: an app rebuilds `imscribe_theme(RenderingConfig(scale=...))`. hello_imgui's `font_scale_dpi` is separate and multiplies; whether hello_imgui writes `font_scale_main` was not checked. Demo: the Theme window's `scale` combo (1, 1.25, 1.5, 2) and the line "style.font_scale_main ... font ... px".
+At scale 2 (headless, imgui-bundle 1.92.900, the builder's run): font 13 to 26 px, `fonts.em(1)` 13 to 26, `small_button`'s pushed 14 px text to 28, its height 22 to 42. **Typeset text does not follow**: an app rebuilds `imscribe_theme(RenderingConfig(scale=...))`. hello_imgui's `font_scale_dpi` is separate and multiplies; hello_imgui's stub says it sets `font_scale_dpi` and calls `ScaleAllSizes(dpi)`, not `font_scale_main` (*read*, not run against a real runner). **`apply_style(p, scale=1.25)`, a 0.1.0 call shape, now scales text as well** (deliberate, the brief's B4; `scale_fonts=False` restores sizes only). **HiDPI (pre-existing, not fixed):** `apply_style` overwrites the sizes `ScaleAllSizes(dpi)` set with unscaled pixels, so on a HiDPI display sizes lose the factor while fonts keep it; pass the DPI factor in `scale` to keep them in step (*read* from the stub, not verified on a display). (The first version of this section had `scale_fonts` default `True`; that was changed after review, `docs/DECISIONS.md` (a).) Demo: the Theme window's `scale` combo (1, 1.25, 1.5, 2) and the line "style.font_scale_main ... font ... px".
 
 ### 12.5 `list_view` ids
 
-`list_view(..., ids=)`: the selection, anchor and cursor follow the ids across an insert or delete; an id that is gone leaves the selection and returns True; duplicate ids or `len(ids) != count` raise `ValueError`; `Selection.ids()` lists the selected ids. Without `ids`, rows are indices. In id mode the indices a caller reads and writes mean the list as last drawn. Demo: the List window's "insert a row above the selection" and "delete the row above the selection" buttons, and the "first selected: rows ... (at positions ...)" line.
+`list_view(..., ids=)`: the selection, anchor and cursor follow the ids across an insert or delete; an id that is gone leaves the selection and returns True; duplicate ids or `len(ids) != count` raise `ValueError`; `Selection.ids()` lists the selected ids. Without `ids`, rows are indices. **Who wrote it:** a selection the app changed since the last `list_view` (any public mutation, assigning `anchor` or `cursor`, or a write from a `row` or `on_activate` callback) is read against the list as drawn now, with no renumbering, so `del rows[i]; selection.set_only(i)` selects the row that took its place and `rows.append(x); selection.set_only(len(rows) - 1)` the new one; a selection the app did not touch is renumbered by id; if both happen in one frame, the app's write wins. (This replaces the first text, "indices a caller reads and writes mean the list as last drawn", which made both of those cases empty the selection.) `Selection.anchor` and `Selection.cursor` are properties of the same names. **Cost:** unchanged ids are one C-speed list comparison per frame with nothing allocated, still O(count) (the first text said "one tuple comparison"); a list changed in place is seen. **A clipped frame** (the list scrolled out of its parent's view) returns True when ids changed, and the range-source write waits for the next visible frame. **The range source:** on a frame where `list_view` writes Dear ImGui's range source, the clipper also submits the row Dear ImGui began the frame with, because Dear ImGui resets the write when that row is not submitted; reproduced on imgui-bundle 1.92.900, and it **predates round three** (index mode, checked at `3b54529`). **Ctrl+double-click** activates on the mouse release, and only if the row is still selected (Dear ImGui toggles a selected row off on the release); plain and Shift double-clicks still activate on the press. Demo: the List window's "insert a row above the selection" and "delete the row above the selection" buttons, and the "first selected: rows ... (at positions ...)" line.

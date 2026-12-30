@@ -11,7 +11,7 @@ Status: rounds one and two (the foundation and first components; `scroll_window`
 | module | provides |
 | --- | --- |
 | `imfeel.palette` | `Palette` (a frozen dataclass of named roles, RGBA), `THEMES` (`pptmstr` the default, `pptmstr_light`, `pptmstr_high_contrast`, orbital's `cyberpunk` and `plain`), `link_inks`, `button_colours`, `scrollbar_alphas`, `well_colours`, `header_colours` (the selected, hovered and held fills of a row or combo item, audited by `theme.combo_contrasts`) |
-| `imfeel.theme` | `apply_style(palette, metrics=, scale=, scale_fonts=)` (once, never touches keyboard navigation; `scale` also scales Dear ImGui's fonts, not typeset text), `use_palette` / `current_palette` (a context variable, not a global), `StyleMetrics` (a frozen value in ems, with `with_`), `METRICS` (pptmstr's, the default), `ORBITAL_METRICS` and `METRIC_SETS` |
+| `imfeel.theme` | `apply_style(palette, metrics=, scale=, scale_fonts=)` (once, never touches keyboard navigation; `scale` other than 1.0 also scales Dear ImGui's fonts, not typeset text, and `scale_fonts=True` / `False` forces it on or off; `apply_style(palette)` leaves a host's `font_scale_main` alone), `use_palette` / `current_palette` (a context variable, not a global), `StyleMetrics` (a frozen value in ems, with `with_`), `METRICS` (pptmstr's, the default), `ORBITAL_METRICS` and `METRIC_SETS` |
 | `imfeel.fonts` | `em()`, `load_fonts()` (UI font, then imscribe's faces), imscribe's default rendering as data plus `imscribe_theme` / `imscribe_palette`, and formulas on by default: `read_markdown` (display, inline and `math` fences typeset), `FORMULA_SCALE` 2.0 / `FORMULA_LINES` 5.0 from pptmstr, `formula_scale`, `math_ready` |
 | `imfeel.widgets` | `button`, `small_button`, `safe_button` (mouse release only, for dangerous actions), `link`, `section`, `help_mark`, `dialog_style` and helpers |
 | `imfeel.extras` | `notice` (always one row), `ellipsis`, `path_tail`, `begin_context_menu`, `multiline_input`, `hint_colour` |
@@ -70,7 +70,7 @@ No editable install is possible without a network, so the venv reuses another pr
 
 ## Releasing
 
-`docs/RELEASING.md` is the route to PyPI (imscribe's, for a pure-Python wheel): `scripts/make_dist.py`, `.github/workflows/release.yml` (a pushed tag `v0.2.0`, the version in `pyproject.toml`, publishes by Trusted Publishing; a manual run with `testpypi` ticked goes to TestPyPI) and `.github/workflows/ci.yml`. Everything that publishes is the owner's; the workflows had not been run on GitHub when round two wrote this (0.1.0 is on PyPI since, relayed by the coordinator, not checked here). The wheel was built and installed into a fresh venv offline and carries the vendored font and its licence. `README-pypi.md` is the page PyPI shows.
+`docs/RELEASING.md` is the route to PyPI (imscribe's, for a pure-Python wheel): `scripts/make_dist.py`, `.github/workflows/release.yml` (a pushed tag `v0.2.0`, the version in `pyproject.toml`, publishes by Trusted Publishing; a manual run with `testpypi` ticked goes to TestPyPI) and `.github/workflows/ci.yml`. Everything that publishes is the owner's; the workflows had not been run on GitHub when round two wrote this (0.1.0 is on PyPI since, relayed by the coordinator, not checked here). For 0.1.0 the wheel was built and installed into a fresh venv offline and carried the vendored font and its licence; no 0.2.0 wheel has been built by round three's builders (the final gate runs `make dist`). `README-pypi.md` is the page PyPI shows.
 
 ## Licence
 
