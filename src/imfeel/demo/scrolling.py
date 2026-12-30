@@ -77,9 +77,11 @@ def scroll_page(d: Demo) -> None:
     )
     d.convention(
         "a popup open above a scroll_area or scroll_window (a combo's list, a context menu, a "
-        "modal) owns the wheel, the press and the keys, wherever the pointer is: the wheel over "
-        "it does not end follow_tail, a press on it does not begin a drag-edge scroll, and the "
-        "area claims no key. A tooltip is not a popup here: it does not block."
+        "modal) owns the keys wherever the pointer is: the area claims none. The wheel over the "
+        "popup does not end follow_tail, and a press on it does not begin a drag-edge scroll "
+        "(a press beside it is not recorded either). Dear ImGui's own wheel beside a non-modal "
+        "combo still scrolls the window and closes the combo. A tooltip is not a popup here: it "
+        "does not block."
     )
     _, s.follow = imgui.checkbox("follow_tail", s.follow)
     imgui.same_line()
@@ -227,9 +229,9 @@ def list_page(d: Demo) -> None:
         "selected row leaves the selection. Without ids, rows are indices, as before."
     )
     d.convention(
-        "a popup open above the list (a combo's list, a context menu, a modal) owns the wheel, "
-        "the press, the keys and Enter, wherever the pointer is: the row keys and Enter do "
-        "nothing while it is open. A tooltip does not block."
+        "a popup open above the list (a combo's list, a context menu, a modal) owns the row keys "
+        "and Enter wherever the pointer is: they do nothing while it is open. list_view has no "
+        "follow-tail; the wheel over the popup is the popup's. A tooltip does not block."
     )
     _, s.single = imgui.checkbox("single", s.single)
     imgui.same_line()

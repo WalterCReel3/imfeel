@@ -76,6 +76,12 @@ class Rig:
     def _none(self) -> None:
         pass
 
+    def _ghost(self) -> None:
+        """Opens a popup id once and never begins it (an ID-scope slip)."""
+        if self.seen["ask"]:
+            self.seen["ask"] = False
+            imgui.open_popup("ghost")
+
     def _tooltip(self) -> None:
         if self.seen["ask"] and imgui.is_window_hovered(imgui.HoveredFlags_.child_windows.value):
             imgui.set_tooltip("a tip")
@@ -336,3 +342,62 @@ def test_the_raw_follow_tail_function_keeps_the_foot_under_a_popup(ui: Sim) -> N
     ui.wheel(dy=3.0)
     ui.frames(3, body)
     assert all(flags[n:]), "a wheel over a context menu ended the raw follow_tail"
+
+
+# -- a press beside a popup, and a popup nobody begins -------------------------------------------
+
+
+@pytest.mark.parametrize("kind", ["context_menu", "context_window"])
+def test_a_press_beside_a_popup_is_not_recorded_so_a_drag_below_does_not_scroll(
+    ui: Sim, kind: str
+) -> None:
+    """
+    A press over the area but clear of an open popup is not the area's either: Dear ImGui's
+    `is_window_hovered` is already false for the area while a popup has the focus, so
+    `_service` never records the press and the drag below scrolls nothing. (The press also
+    closes the popup, at the end of the frame.) What `no_popup_hierarchy` adds is the press
+    *on* the popup, tested above.
+    """
+    rig = Rig(kind)
+    ui.mouse_move(*INSIDE)
+    ui.frames(6, rig)
+    ui.wheel(dy=3.0)
+    ui.frames(3, rig)
+    off = rig.y
+    assert off < rig.last.scroll_max_y - 20.0
+    ui.mouse_button(RIGHT, True)
+    ui.frame(rig)
+    ui.mouse_button(RIGHT, False)
+    ui.frames(3, rig)
+    assert rig.seen["open"]
+    ui.mouse_move(*point(rig, "beside"))
+    ui.frames(2, rig)
+    held = rig.y
+    ui.mouse_button(0, True)
+    ui.frame(rig)
+    ui.mouse_move(50.0, 400.0)
+    for _ in range(8):
+        ui.frame(rig)
+    assert rig.y == pytest.approx(held, abs=0.5), "a press beside a popup dragged the area"
+
+
+def test_a_popup_opened_and_never_begun_does_not_silence_the_area_for_good(ui: Sim) -> None:
+    """
+    An app that calls `open_popup` for an id it never begins (an ID-scope slip) leaves an entry on
+    Dear ImGui's popup stack with no window. `_popup_above` reads that as "opened this frame" and
+    must not keep reading it: the keys, the wheel and the follow must work again after a frame.
+    """
+    rig = Rig("ghost")
+    ui.mouse_move(*INSIDE)
+    ui.frames(6, rig)
+    rig.grow(ui, 4)
+    ui.frames(3, rig)
+    assert rig.last.following
+    rig.seen["ask"] = True
+    ui.frames(6, rig)
+    stack = imgui.get_current_context().open_popup_stack
+    # Whatever Dear ImGui did with the entry, the area is not blocked by it.
+    assert rig.seen["above"] is False, f"popup stack size {stack.size()}"
+    ui.wheel(dy=3.0)
+    ui.frames(3, rig)
+    assert not rig.last.following

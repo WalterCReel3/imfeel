@@ -37,9 +37,9 @@ as a context manager with one answer to each:
 0.2.0's typeset view never scrolls during a drag. From imscribe 0.3.0 the view does
 (`imscribe.ui.autoscroll`, switched off by the view's `autoscroll=False`): it scrolls
 the window it is drawn in from inside the view, with `set_scroll_y`, by the rule
-`edge_scroll` here repeats. imfeel keeps its own identical copy of that rule so that it
-works on any imscribe its floor admits; whether to import imscribe's instead is a later
-choice. So this area asks Dear
+`edge_scroll` here repeats. imfeel keeps its own identical copy of that rule, though every
+imscribe its floor admits ships it; whether to import imscribe's instead is a later choice.
+So this area asks Dear
 ImGui whether a scroll is **already pending** on its window when it comes to scroll
 (`window.ScrollTarget`): if the view (or ImGui's own multi-select box-select) has asked,
 the area leaves it alone, and nothing scrolls twice. `drag_scroll=False` turns the
@@ -123,9 +123,9 @@ def edge_scroll(
     every frame.
 
     This is imscribe's `imscribe.ui.autoscroll.edge_scroll` (shipped in imscribe 0.3.0),
-    kept identical on purpose (a copy, so that imfeel does not need imscribe 0.3.0): where
-    both scroll a window in the same frame they ask for the
-    same distance, and `scroll_area` yields to a scroll already asked for.
+    kept identical on purpose (a copy, though every imscribe the floor admits ships it: importing
+    imscribe's instead is a later choice): where both scroll a window in the same frame they ask
+    for the same distance, and `scroll_area` yields to a scroll already asked for.
     """
     if not (math.isfinite(mouse) and math.isfinite(delta_time)) or delta_time <= 0.0:
         return 0.0
@@ -179,9 +179,15 @@ def _popup_above() -> bool:
     stack = imgui.get_current_context().open_popup_stack
     if stack.size() == 0:
         return False
-    top = stack[stack.size() - 1].window
+    entry = stack[stack.size() - 1]
+    top = entry.window
     if top is None:
-        return True  # opened this frame, its window not begun yet
+        # Opened, its window not begun yet: that holds on the frame it opened (this area may be
+        # drawn before the popup's begin) and the next (opened after the begin's place in the
+        # code). An id opened and never begun keeps its entry with no window; past those two frames
+        # it is not a popup anyone sees, and it must not take the keys and the wheel from every
+        # area for good.
+        return int(imgui.get_frame_count()) - int(entry.open_frame_count) <= 1
     return int(top.id_) != int(imgui.internal.get_current_window().root_window.id_)
 
 
@@ -319,8 +325,9 @@ def _service(
             # which would make the window read as not hovered: ask past an active item.
             # A popup opened from this window counts as part of it to Dear ImGui's hover test
             # (its popup hierarchy), so a press on the popup would read as a press on the area:
-            # `no_popup_hierarchy` leaves the popup out. A press beside it, which also closes
-            # it, is still the area's.
+            # `no_popup_hierarchy` leaves the popup out. A press beside the popup is not
+            # recorded either (the area is not hovered while a popup has the focus; see
+            # tests/test_scroll_popup.py).
             over = _pointer_over_here(
                 imgui.HoveredFlags_.allow_when_blocked_by_active_item.value
                 | imgui.HoveredFlags_.no_popup_hierarchy.value
