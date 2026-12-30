@@ -38,7 +38,8 @@ Decision recorded in docs/DECISIONS.md.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Hashable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from types import MappingProxyType
 
 from imgui_bundle import imgui
@@ -95,6 +96,15 @@ class Selection:
     (`indices()`, `select`, `set_only`, `in`) always mean the list **as `list_view` last drew
     it**; `ids()` names the selected rows by id. With no `ids` nothing changes: indices.
 
+    **Who wrote it.** A selection the *app* changed since the last `list_view` (any of `clear`,
+    `select`, `toggle`, `set_only`, `set_range`, `select_all`, `retain_below`, or assigning
+    `anchor` or `cursor`: from the app's code, from a `row` or `on_activate` callback, or
+    between frames) is read against the list **as drawn now**, with no renumbering: after
+    `del rows[i]` you can say `selection.set_only(i)` and it means the row that took its
+    place, and after `rows.append(x)`, `selection.set_only(len(rows) - 1)` means the new row.
+    A selection the app did not touch (the mouse and the keys changed it) is renumbered by id.
+    Mixing the two in one frame is the app's: its write wins, and the rest is not renumbered.
+
     `apply_requests` is the standard adapter for Dear ImGui's multi-select: the requests
     `begin_multi_select` and `end_multi_select` return are "clear / select all" and "select
     or unselect this inclusive range", applied here to a Python set. Rows are indices; map
@@ -102,13 +112,50 @@ class Selection:
     adapter over an ImGui storage, but cannot be iterated from Python.)
     """
 
-    __slots__ = ("_ids", "_items", "anchor", "cursor")
+    __slots__ = (
+        "_anchor",
+        "_cursor",
+        "_drawing",
+        "_ids",
+        "_items",
+        "_resync",
+        "_written",
+    )
 
     def __init__(self, items: object = ()) -> None:
         self._items: set[int] = {int(i) for i in items}  # type: ignore[attr-defined]
-        self.anchor: int | None = None
-        self.cursor: int | None = None
-        self._ids: tuple[Hashable, ...] | None = None  # the ids the indices above refer to
+        self._anchor: int | None = None
+        self._cursor: int | None = None
+        # The ids the indices refer to: a list or tuple of its own (a copy of what was given).
+        self._ids: Sequence[Hashable] | None = None
+        self._written = False  # the app changed it since `list_view` last looked
+        self._drawing = False  # `list_view` is changing it: not the app's write
+        self._resync = False  # rows moved under Dear ImGui's range source; write it when drawn
+
+    def _wrote(self) -> None:
+        """The app changed the selection (a change by `list_view` itself, drawing, is not)."""
+        if not self._drawing:
+            self._written = True
+
+    @property
+    def anchor(self) -> int | None:
+        """Where a Shift range starts."""
+        return self._anchor
+
+    @anchor.setter
+    def anchor(self, value: int | None) -> None:
+        self._wrote()
+        self._anchor = value
+
+    @property
+    def cursor(self) -> int | None:
+        """Where the keyboard is."""
+        return self._cursor
+
+    @cursor.setter
+    def cursor(self, value: int | None) -> None:
+        self._wrote()
+        self._cursor = value
 
     def __contains__(self, index: object) -> bool:
         return index in self._items
@@ -138,25 +185,30 @@ class Selection:
         return [known[i] for i in rows if i < len(known)]
 
     def clear(self) -> None:
+        self._wrote()
         self._items.clear()
 
     def select(self, index: int, *, anchor: bool = True) -> None:
         """Add one row; with `anchor` it also becomes the anchor and the cursor."""
+        self._wrote()
         self._items.add(index)
         if anchor:
             self.anchor = self.cursor = index
 
     def toggle(self, index: int) -> None:
+        self._wrote()
         self._items.symmetric_difference_update((index,))
         self.anchor = self.cursor = index
 
     def set_only(self, index: int) -> None:
         """Select exactly this row, as a plain click does; it is the anchor and the cursor."""
+        self._wrote()
         self._items = {index}
         self.anchor = self.cursor = index
 
     def set_range(self, first: int, last: int, selected: bool = True) -> None:
         """Select (or unselect) the inclusive range between two rows, either way round."""
+        self._wrote()
         lo, hi = (first, last) if first <= last else (last, first)
         if selected:
             self._items.update(range(lo, hi + 1))
@@ -164,10 +216,12 @@ class Selection:
             self._items.difference_update(range(lo, hi + 1))
 
     def select_all(self, count: int) -> None:
+        self._wrote()
         self._items = set(range(count))
 
     def retain_below(self, count: int) -> bool:
         """Forget rows at or past `count` (the list got shorter). True if any went."""
+        self._wrote()
         before = len(self._items)
         self._items = {i for i in self._items if i < count}
         for name in ("anchor", "cursor"):
@@ -181,18 +235,34 @@ class Selection:
         Renumber to a list whose rows are now `ids`. Returns `(changed, moved)`: a selected row
         was forgotten (its id is gone), and any index (selected, anchor or cursor) moved.
 
-        The first call only adopts `ids` (the indices were made against that list). Ids that
-        are unchanged since the last call cost one comparison, not a rebuild.
+        The first call only adopts `ids` (the indices were made against that list). So does a
+        call after the app wrote the selection: its indices already mean this list. Ids that
+        are unchanged since the last call cost one comparison (in C, no copy, no allocation),
+        not a rebuild; a list changed in place is still seen, because the snapshot is a copy.
         """
-        new = ids if isinstance(ids, tuple) else tuple(ids)
+        written, self._written = self._written, False
         old = self._ids
-        if old == new:
-            return False, False
+        new: Sequence[Hashable]
+        if isinstance(ids, tuple):
+            new = ids
+            if isinstance(old, tuple) and (old is new or old == new):
+                return False, False
+        elif isinstance(ids, list):
+            if isinstance(old, list) and old == ids:
+                return False, False
+            new = list(ids)  # a copy: the caller may change its own list in place
+        else:
+            new = tuple(ids)
+            if isinstance(old, tuple) and old == new:
+                return False, False
         where = {key: i for i, key in enumerate(new)}
         if len(where) != len(new):
             raise ValueError("list_view: ids must not repeat")
         self._ids = new
         if old is None:
+            return False, False
+        if written:
+            self._resync = True  # the app's indices are for this list; Dear ImGui's are not
             return False, False
         known = len(old)
 
@@ -201,9 +271,10 @@ class Selection:
 
         items = {n for n in map(moved_to, self._items) if n is not None}
         changed = len(items) != len(self._items)
-        anchor, cursor = moved_to(self.anchor), moved_to(self.cursor)
-        moved = (items, anchor, cursor) != (self._items, self.anchor, self.cursor)
-        self._items, self.anchor, self.cursor = items, anchor, cursor
+        anchor, cursor = moved_to(self._anchor), moved_to(self._cursor)
+        moved = (items, anchor, cursor) != (self._items, self._anchor, self._cursor)
+        self._items, self._anchor, self._cursor = items, anchor, cursor
+        self._resync = self._resync or moved
         return changed, moved
 
     def apply_requests(self, ms_io: imgui.MultiSelectIO) -> bool:
@@ -214,6 +285,7 @@ class Selection:
         the inclusive range. The anchor and the cursor follow the ranges the user makes
         (`_moved_by_range`).
         """
+        self._wrote()
         before = (len(self._items), self.anchor, self.cursor)
         changed = False
         for request in ms_io.requests:
@@ -311,6 +383,16 @@ def _move(selection: Selection, row: int, extend: bool) -> None:
 # -- the list ----------------------------------------------------------------------------------
 
 
+@contextmanager
+def _drawing(selection: Selection) -> Iterator[None]:
+    """While `list_view` draws, what changes the selection is the list's, not the app's."""
+    selection._drawing = True
+    try:
+        yield
+    finally:
+        selection._drawing = False
+
+
 def list_view(
     ident: str,
     count: int,
@@ -360,8 +442,10 @@ def list_view(
     `selection`, its anchor and its cursor follow the ids when rows are inserted or deleted,
     so a selection stays on the same items; `on_activate` still gets an index (`ids[index]`
     is the item). Rows whose id is gone leave the selection and that frame returns True.
-    Cost: one tuple comparison a frame while the ids are unchanged; an O(count) rebuild when
-    they change. Without `ids`, rows are indices, as before.
+    Cost: while the ids are unchanged, one comparison of the list with the copy `list_view`
+    keeps (O(count) at C speed, nothing allocated); when they change, one O(count) rebuild.
+    A selection you changed yourself since the last frame is not renumbered (see `Selection`).
+    Without `ids`, rows are indices, as before.
 
     Never turns keyboard navigation on. Selection requests are Dear ImGui's, applied to
     `selection`; the keys are imfeel's and move the same set.
@@ -371,19 +455,23 @@ def list_view(
     pad = em(ROW_PADDING_X_EMS)
     bar = em(ROW_EDGE_BAR_EMS)
     changed = False
-    renumbered = False
     if ids is not None:
         if len(ids) != max(count, 0):
             raise ValueError(f"list_view: {len(ids)} ids for count={count}")
-        changed, renumbered = selection._follow(ids)
+        changed = selection._follow(ids)[0]
     else:
         selection._ids = None
+        selection._written = selection._resync = False
     # keys=False on the area: Up/Down move the *selection* here, not the scroll.
-    with scroll_area(ident, size, keys=False, border=border, palette=p) as area:
+    with (
+        _drawing(selection),
+        scroll_area(ident, size, keys=False, border=border, palette=p) as area,
+    ):
         if not area.visible:
-            return False
+            return changed  # ids that changed while the list is clipped still count
         storage = imgui.get_state_storage()
         last_count = imgui.get_id("##imfeel_list_count")
+        pending = imgui.get_id("##imfeel_list_activate")  # a Ctrl+double-clicked row, until release
         if storage.get_int(last_count, -1) != count:
             changed = selection.retain_below(max(count, 0)) or changed
             storage.set_int(last_count, count)
@@ -397,7 +485,7 @@ def list_view(
 
         want_row: int | None = None
         activate: int | None = None
-        sync_anchor = renumbered  # the rows moved under Dear ImGui's own range source
+        sync_anchor = selection._resync  # the rows moved under Dear ImGui's own range source
         # A popup open above the list (a combo's list, a context menu, a modal) owns the keys,
         # wherever the pointer is: `wheels_here()` is true over a popup opened from a row, so it
         # cannot tell. A tooltip is not a popup and owns nothing.
@@ -424,13 +512,14 @@ def list_view(
             flags |= int(imgui.MultiSelectFlags_.single_select.value)
         ms_io = imgui.begin_multi_select(flags, len(selection), count)
         changed = selection.apply_requests(ms_io) or changed
-        range_src = int(ms_io.range_src_item)
+        snapshot = range_src = int(ms_io.range_src_item)
         if sync_anchor:
             # The keys (or an insert or delete above) moved the anchor; Dear ImGui's own range
             # source (where a Shift+click starts from) only follows the mouse, so tell it where
             # the anchor is now: a row, or no row when the anchor's row is gone.
             range_src = _NO_ITEM if selection.anchor is None else selection.anchor
             imgui.get_current_context().current_multi_select.storage.range_src_item = range_src
+            selection._resync = False
 
         imgui.push_style_var(imgui.StyleVar_.item_spacing, imgui.ImVec2(style.item_spacing.x, 0.0))
         line = float(imgui.get_text_line_height())
@@ -440,6 +529,10 @@ def list_view(
         clipper.begin(count, height)
         if range_src != _NO_ITEM:
             clipper.include_item_by_index(range_src)  # never clip the anchor
+        if sync_anchor and snapshot != range_src and 0 <= snapshot < count:
+            # Dear ImGui wipes a range source written under it when the row it began the frame
+            # with is not submitted (it takes that for the row being gone): submit that row too.
+            clipper.include_item_by_index(snapshot)
         while clipper.step():
             for n in range(clipper.display_start, clipper.display_end):
                 selected = n in selection
@@ -452,14 +545,21 @@ def list_view(
                     draw.add_rect_filled(low, imgui.ImVec2(low.x + bar, high.y), focus)
                 row_id = imgui.get_item_id()
                 imgui.set_cursor_pos(imgui.ImVec2(at.x + pad, at.y + (height - line) / 2.0))
+                selection._drawing = False  # what `row` does to the selection is the app's
                 row(n, selected)
+                selection._drawing = True
                 # Only when the pointer is on the row itself, not on a button the row drew.
                 if (
                     on_activate is not None
                     and imgui.is_mouse_double_clicked(imgui.MouseButton_.left)
                     and imgui.get_current_context().hovered_id == row_id
                 ):
-                    activate = n
+                    if imgui.get_io().key_ctrl:
+                        # Ctrl+click toggles, and a selected row is toggled off on the release:
+                        # whether the row is still selected is known only then.
+                        storage.set_int(pending, n)
+                    else:
+                        activate = n
                 imgui.set_cursor_pos(imgui.ImVec2(at.x, at.y + height))
                 imgui.dummy(imgui.ImVec2(0.0, 0.0))
                 imgui.pop_id()
@@ -468,8 +568,15 @@ def list_view(
         ms_io = imgui.end_multi_select()
         changed = selection.apply_requests(ms_io) or changed
 
-        if activate is not None and on_activate is not None:
+        waiting = storage.get_int(pending, _NO_ITEM)
+        if waiting != _NO_ITEM and not imgui.is_mouse_down(imgui.MouseButton_.left):
+            storage.set_int(pending, _NO_ITEM)
+            activate = waiting
+        # Not a row the same click deselected (a Ctrl+double-click toggles it off).
+        if activate is not None and on_activate is not None and activate in selection:
+            selection._drawing = False
             on_activate(activate)
+            selection._drawing = True
 
         if want_row is not None:
             # Keep the keyboard's row in view. Rows are one height and touch, so where a row is

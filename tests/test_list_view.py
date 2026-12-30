@@ -1018,3 +1018,252 @@ def test_a_ten_thousand_row_list_with_ids_stays_cheap_while_unchanged(ui: Sim) -
     snapshot = rig.selection._ids
     ui.frames(2, rig)
     assert rig.selection._ids is snapshot  # no rebuild when the ids did not change
+
+
+# -- review fixes (round three, r3-fix-list) ---------------------------------------------------
+
+
+def wheel_list(ui: Sim, rig: Rig, dy: float) -> None:
+    ui.mouse_move(100.0, y(2))
+    ui.frames(2, rig)
+    ui.wheel(dy=dy)
+    ui.frames(4, rig)
+
+
+def test_a_range_source_clipped_away_by_a_wheel_still_ranges_after_an_insert(ui: Sim) -> None:
+    rig = with_ids()
+    start(ui, rig, row=2)
+    for _ in range(3):
+        press(ui, rig, imgui.Key.down_arrow)
+    assert rig.selection.ids() == ["r5"] and rig.selection.anchor == 5
+    wheel_list(ui, rig, -100.0)  # to the foot, the anchor kept in the clipper
+    set_ids(rig, ["x", "y", "z", *rig.kw["ids"]])
+    ui.frames(2, rig)
+    assert rig.selection.anchor == 8
+    assert 5 not in {i for i, _ in rig.drawn}  # new row 5 is no one's: it is clipped away
+    wheel_list(ui, rig, 100.0)  # and back
+    shift(ui, rig)
+    click_where_drawn(ui, rig, 6)  # r3, in view at the top
+    assert rig.selection.ids() == ["r3", "r4", "r5"]  # from the anchor r5, not just the click
+
+
+@pytest.mark.parametrize("key", [imgui.Key.end, imgui.Key.page_down, imgui.Key.up_arrow])
+def test_a_key_after_the_wheel_took_the_range_source_away_keeps_the_new_anchor(
+    ui: Sim, key: imgui.Key
+) -> None:
+    # Predates round three (reproduced at 3b54529): the key writes the new anchor, and Dear
+    # ImGui, finding the old range source (5) not submitted, wiped the write, so the next
+    # Shift+click ranged from the row last clicked (2).
+    rig = Rig(count=50)
+    start(ui, rig, row=2)
+    for _ in range(3):
+        press(ui, rig, imgui.Key.down_arrow)
+    wheel_list(ui, rig, -100.0)  # the list is at its foot, row 5 far above
+    press(ui, rig, key)
+    anchor = rig.selection.anchor
+    assert anchor is not None and anchor != 2
+    wheel_list(ui, rig, 100.0)
+    shift(ui, rig)
+    click_where_drawn(ui, rig, 3)
+    low, high = sorted((anchor, 3))
+    assert rig.picked == list(range(low, high + 1))
+
+
+def clipped_rig(rig: Rig, push: float = 700.0) -> Callable[[], bool]:
+    """The list drawn below the host window's foot, so its child is clipped (visible False)."""
+
+    def draw() -> bool:
+        imgui.dummy(imgui.ImVec2(0.0, push))
+        return rig()
+
+    return draw
+
+
+def test_an_id_change_on_a_frame_the_list_is_clipped_is_still_reported(ui: Sim) -> None:
+    rig = with_ids()
+    ui.frames(3, rig)
+    click_row(ui, rig, 3)
+    shown = clipped_rig(rig)
+    results = ui.frames(2, shown)
+    assert not any(results) and rig.drawn == []  # clipped: nothing drawn
+    ids = list(rig.kw["ids"])
+    del ids[3]  # the selected item goes while the list is not in view
+    set_ids(rig, ids)
+    assert ui.frame(shown) is True
+    assert rig.picked == []
+    assert ui.frame(shown) is False
+
+
+def test_the_range_source_is_written_when_the_list_is_next_in_view(ui: Sim) -> None:
+    rig = with_ids()
+    start(ui, rig, row=3)  # anchor r3
+    shown = clipped_rig(rig)
+    ui.frames(2, shown)
+    set_ids(rig, ["x", "y", *rig.kw["ids"]])  # r3 is row 5, while the list is clipped
+    ui.frames(3, shown)
+    ui.frames(2, rig)  # in view again
+    shift(ui, rig)
+    click_where_drawn(ui, rig, 6)
+    assert rig.selection.ids() == ["r3", "r4"]  # rows 5..6: from the anchor, not from row 3
+
+
+# -- the app writing the selection in id mode (finding 4) --------------------------------------
+
+
+def test_selecting_the_row_that_took_a_deleted_ones_place_by_index_works(ui: Sim) -> None:
+    rig = with_ids()
+    ui.frames(3, rig)
+    click_row(ui, rig, 3)
+    ids = list(rig.kw["ids"])
+    del ids[3]
+    set_ids(rig, ids)
+    rig.selection.set_only(3)  # what the app means: the row now at 3 (r4)
+    rig.changes.clear()
+    ui.frame(rig)
+    assert rig.selection.ids() == ["r4"] and rig.picked == [3]
+    assert rig.changes == [False]  # the app's own write is not a change to report
+    ui.frame(rig)
+    assert rig.selection.ids() == ["r4"]
+
+
+def test_selecting_the_row_just_appended_by_index_works(ui: Sim) -> None:
+    rig = with_ids(count=5)
+    ui.frames(3, rig)
+    click_row(ui, rig, 1)
+    set_ids(rig, [*rig.kw["ids"], "last"])
+    rig.selection.set_only(5)
+    ui.frame(rig)
+    assert rig.selection.ids() == ["last"]
+    ui.frame(rig)
+    assert rig.selection.ids() == ["last"] and rig.picked == [5]
+
+
+def test_an_untouched_selection_is_still_renumbered_by_id(ui: Sim) -> None:
+    rig = with_ids()
+    ui.frames(3, rig)
+    click_row(ui, rig, 3)
+    ui.frames(3, rig)  # the mouse's own writes are not the app's
+    rig.count += 1
+    set_ids(rig, ["x", *rig.kw["ids"]])
+    ui.frame(rig)
+    assert rig.selection.ids() == ["r3"] and rig.picked == [4]
+
+
+def test_what_the_row_callback_writes_counts_as_the_apps(ui: Sim) -> None:
+    rig = with_ids()
+    ui.frames(3, rig)
+    click_row(ui, rig, 3)
+    once = [True]
+
+    def content(i: int, selected: bool) -> None:
+        if once and i == 0:  # the app deletes the selected row from inside the callback
+            once.clear()
+            ids = list(rig.kw["ids"])
+            del ids[3]
+            set_ids(rig, ids)
+            rig.selection.set_only(3)
+
+    rig.content = content
+    ui.frames(2, rig)
+    assert rig.selection.ids() == ["r4"]
+
+
+def test_activating_a_row_may_delete_it_and_select_its_neighbour_by_index(ui: Sim) -> None:
+    ids = [f"r{i}" for i in range(20)]
+    rig = Rig(count=20, ids=ids)
+
+    def activate(n: int) -> None:
+        del ids[n]
+        rig.count = len(ids)
+        rig.selection.set_only(n)
+
+    rig.kw["on_activate"] = activate
+    ui.frames(3, rig)
+    double_click_row(ui, rig, 3)
+    ui.frames(2, rig)
+    assert rig.selection.ids() == ["r4"]
+
+
+def test_an_app_write_in_id_mode_keeps_the_range_source_in_step(ui: Sim) -> None:
+    rig = with_ids()
+    start(ui, rig, row=5)
+    ids = list(rig.kw["ids"])
+    del ids[0]
+    set_ids(rig, ids)
+    rig.selection.set_only(2)  # r3 (was row 3 before the delete)
+    ui.frames(2, rig)
+    shift(ui, rig)
+    click_where_drawn(ui, rig, 4)
+    assert rig.selection.ids() == ["r3", "r4", "r5"]
+
+
+# -- Ctrl+double-click (finding 12) ------------------------------------------------------------
+
+
+def test_a_ctrl_double_click_that_deselects_the_row_does_not_activate_it(ui: Sim) -> None:
+    rig, heard = activating(count=50)
+    ui.frames(3, rig)
+    click_row(ui, rig, 2)
+    ui.frames(30, rig)
+    ctrl(ui, rig)
+    double_click_row(ui, rig, 4)  # on, then off
+    ctrl(ui, rig, down=False)
+    assert rig.picked == [2]
+    assert heard == []
+
+
+def test_a_ctrl_double_click_that_leaves_the_row_selected_activates_it_on_the_release(
+    ui: Sim,
+) -> None:
+    rig, heard = activating(count=50)
+    ui.frames(3, rig)
+    click_row(ui, rig, 4)
+    ui.frames(30, rig)  # (a pause: the click above is not half of a double-click)
+    ctrl(ui, rig)
+    double_click_row(ui, rig, 4)  # off, then on again
+    ctrl(ui, rig, down=False)
+    assert rig.picked == [4]
+    assert heard == [4]
+
+
+# -- the cost claim (finding 9) ----------------------------------------------------------------
+
+
+def test_unchanged_ids_are_not_copied_or_compared_every_frame(ui: Sim) -> None:
+    class Counting(list[str]):
+        passes = 0
+
+        def __iter__(self) -> Iterator[str]:
+            Counting.passes += 1
+            return super().__iter__()
+
+    ids = Counting(f"r{i}" for i in range(10_000))
+    rig = Rig(count=10_000, ids=ids)
+    ui.frames(3, rig)
+    before = Counting.passes
+    ui.frames(5, rig)
+    assert Counting.passes == before  # a frame with the same list, untouched, walks no ids
+
+
+def test_a_list_changed_in_place_is_still_noticed(ui: Sim) -> None:
+    ids = [f"r{i}" for i in range(50)]
+    rig = Rig(count=50, ids=ids)
+    ui.frames(3, rig)
+    click_row(ui, rig, 3)
+    ids.insert(0, "x")  # the same list object, longer
+    rig.count = len(ids)
+    ui.frame(rig)
+    assert rig.selection.ids() == ["r3"] and rig.picked == [4]
+    ids[0], ids[1] = ids[1], ids[0]  # same length, same object, items moved
+    ui.frame(rig)
+    assert rig.picked == [4]  # (r3 did not move)
+
+
+def test_an_in_place_swap_of_the_selected_row_is_followed(ui: Sim) -> None:
+    ids = [f"r{i}" for i in range(50)]
+    rig = Rig(count=50, ids=ids)
+    ui.frames(3, rig)
+    click_row(ui, rig, 3)
+    ids[2], ids[3] = ids[3], ids[2]
+    ui.frame(rig)
+    assert rig.selection.ids() == ["r3"] and rig.picked == [2]
