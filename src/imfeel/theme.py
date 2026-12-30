@@ -261,8 +261,13 @@ def apply_style(
     through `style.font_scale_dpi`, which multiplies with `font_scale_main`; it also calls
     `ScaleAllSizes(dpi)` on the style, and `apply_style` then overwrites those sizes with its
     own unscaled pixels, so on a HiDPI display the sizes lose that factor while the fonts keep
-    it. Passing the DPI factor in `scale` keeps them in step (a limitation from 0.1.0, not
-    fixed here).
+    it (a limitation from 0.1.0, not fixed here). To keep them in step, call
+    `apply_style(palette, scale=dpi, scale_fonts=False)`: the sizes follow the DPI and the
+    fonts are left to hello_imgui. Do **not** pass the DPI in `scale` with the default
+    `scale_fonts`: that sets `font_scale_main` to the DPI as well, and Dear ImGui multiplies it
+    with `font_scale_dpi` (`GetFontSize() == FontSizeBase * FontScaleMain * FontScaleDpi`, the
+    `imgui/__init__.pyi` stub), so text comes out at the DPI squared. Read from the stubs, not
+    verified on a real HiDPI display.
 
     Does not touch `io.config_flags`, so keyboard navigation stays as the host
     chose it (off by default; pptmstr keeps it off on purpose).
