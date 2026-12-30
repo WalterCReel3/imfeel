@@ -3,7 +3,7 @@ name = "imfeel"
 # The same string as `imfeel.__version__` (`tests/test_dist.py` holds them equal).
 # `make dist` builds the files; `.github/workflows/release.yml` publishes them for
 # a pushed tag `v<version>` and refuses a tag that is not this string.
-version = "0.1.0"
+version = "0.2.0"
 description = "A consistent look and feel for Dear ImGui apps: conventions, not a framework"
 # The page PyPI shows: short, and true of an installed wheel. README.md is the
 # repository's (how the tree is built and tested) and is in neither the wheel nor the sdist.

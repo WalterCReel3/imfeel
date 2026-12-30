@@ -5,11 +5,13 @@ How imfeel gets onto PyPI. It is imscribe's route (`~/Source/imscribe/.github/wo
 owner's**: the session that wrote this pushed nothing, tagged nothing and published nothing, and
 could not (no network, and no account of the owner's).
 
+**Round three: this file now prepares `0.2.0`.** Round two wrote it for the first release, `0.1.0`; the coordinator's brief for round three says `0.1.0` is on PyPI (*relayed, not checked here*), so steps 1 to 4 (the name, the pending trusted publishers, the environments) are what the first release needed and are kept as that record: re-check that they still stand before relying on them. For `0.2.0` the owner's work is steps 5 to 7 with the version changed: the version in `pyproject.toml` and `imfeel.__version__` is `0.2.0` (`tests/test_dist.py` holds them equal), the tag is `v0.2.0`, and nothing was pushed or tagged by the sessions that prepared it. There is no CHANGELOG: the release notes are in `docs/DECISIONS.md` ("Round three: what changes for a user") and the pull request's description. Where this file names `0.1.0` below it is the history of the first release, or says so.
+
 What exists in the tree:
 
 | file | is |
 | --- | --- |
-| `pyproject.toml` | version `0.1.0`, `readme = "README-pypi.md"`, MIT with `license-files`, `imgui-bundle==1.92.900`, `imscribe>=0.2.0`, the hatch wheel and sdist lists |
+| `pyproject.toml` | version `0.2.0` (round two wrote `0.1.0`), `readme = "README-pypi.md"`, MIT with `license-files`, `imgui-bundle==1.92.900`, `imscribe>=0.3.0` (round two wrote `>=0.2.0`), the hatch wheel and sdist lists |
 | `README-pypi.md` | the page PyPI shows (imscribe's split: `README.md` is the repository's, in neither file) |
 | `scripts/make_dist.py`, `make dist` | builds HEAD twice with `git archive` and `python -m build --no-isolation`, refuses two builds that differ and any member that is not expected, writes `dist/` with sha256 files and `BUILT-FROM` |
 | `.github/workflows/release.yml` | build job, `publish-pypi` (a pushed tag `v*` only), `publish-testpypi` (a manual run with `testpypi: true` only) |
@@ -36,21 +38,20 @@ What exists in the tree:
    required reviewer to `pypi` if you want a person to approve the real upload.
 5. **Run the TestPyPI rehearsal.** Actions, "release", "Run workflow", on the branch you want to
    rehearse, with `testpypi` ticked. It builds, checks, installs the wheel into a clean venv and
-   uploads to TestPyPI as `imfeel 0.1.0`. It never reaches PyPI. **A version uploaded to TestPyPI
+   uploads to TestPyPI as `imfeel <version>` (`0.2.0` now; `0.1.0` when round two wrote this). It never reaches PyPI. **A version uploaded to TestPyPI
    can never be uploaded to it again** (a deleted file's name is not reusable either), so the
-   rehearsal spends `0.1.0` there; if you need another, bump the version first.
+   rehearsal spends that version there (if round two's rehearsal ran, `0.1.0` is already spent; it was not run by the sessions that wrote this, as far as they could tell); if you need another, bump the version first.
    *Caveat, from GitHub's documentation as remembered, not checked here:* a manual run is offered
    only for a workflow file that is on the **default branch**. If the "Run workflow" button is not
    there, do step 6 first. Merging publishes nothing: the PyPI job needs a pushed tag.
-6. **Merge to `main`** (the branch `feat/scroll-window-and-full-demo`, with round one, whose
-   branch `feat/foundation-and-demo` was pushed already). `ci.yml` then runs on `main`: look at it
+6. **Merge to `main`** (round two's text: the branch `feat/scroll-window-and-full-demo`, with round one; those are merged as `3b54529`. For `0.2.0`: the pull request from `feat/round-3`, opened by the steward). `ci.yml` then runs on `main`: look at it
    before tagging. Its other legs (3.12 to 3.14) and its `pip install -e '.[dev]'` from the index
    have never run.
 7. **Tag and push the tag.** The tag must be the version in `pyproject.toml`, with a `v`:
 
    ```
-   git tag v0.1.0
-   git push origin v0.1.0
+   git tag v0.2.0                 # v0.1.0 was the first release
+   git push origin v0.2.0
    ```
 
    The build job refuses a tag that is not `v` plus `pyproject.toml`'s version. Pushing the tag
@@ -60,7 +61,7 @@ What exists in the tree:
 ## Before step 5 or 7: what the build needs from the index
 
 The build job (and CI) install the wheel **from the index with its dependencies**. They need
-`imgui-bundle==1.92.900` and an `imscribe` of at least `0.2.0` to be on PyPI, and `imscribe`'s own
+`imgui-bundle==1.92.900` and an `imscribe` of at least `0.3.0` to be on PyPI (round two wrote `0.2.0`), and `imscribe`'s own
 `imtypeset` pin with them. imscribe's notes say `0.2.0` was published on 2026-10-14; the session that
 wrote this did not check (no network). If it is not there, the install step fails and nothing is
 published; `pip index versions imscribe` says.
@@ -72,7 +73,7 @@ In a fresh directory, in a fresh venv, on a machine that has a display library
 
 ```
 python3 -m venv /tmp/imfeel-check && cd /tmp/imfeel-check
-bin/pip install imfeel==0.1.0                 # TestPyPI: add
+bin/pip install imfeel==0.2.0                 # TestPyPI: add
                                                #   --index-url https://test.pypi.org/simple/
                                                #   --extra-index-url https://pypi.org/simple/
 bin/pip check
@@ -80,7 +81,7 @@ bin/python -P -c 'import imfeel; from imfeel import fonts; print(imfeel.__versio
 bin/python -P -m imfeel.demo --list
 ```
 
-It should print `0.1.0 True` and the demo's window names. Then:
+It should print `0.2.0 True` and the demo's window names. Then:
 
 - the project page renders (`https://pypi.org/project/imfeel/`), and "Download files" lists
   exactly one wheel and one sdist;
@@ -88,7 +89,7 @@ It should print `0.1.0 True` and the demo's window names. Then:
   version already on the index goes green and uploads nothing** (`skip-existing: true`), so the
   index may hold the first upload's files and not the run's;
 - the wheel carries `imfeel/assets/fonts/Inconsolata-Bold.ttf` and `OFL.txt`
-  (`unzip -l imfeel-0.1.0-py3-none-any.whl | grep assets`).
+  (`unzip -l imfeel-0.2.0-py3-none-any.whl | grep assets`).
 
 `python -m imfeel.demo` itself needs a display and was not part of any automated release check.
 
@@ -96,7 +97,7 @@ It should print `0.1.0 True` and the demo's window names. Then:
 
 ```
 make dist                    # HEAD, into dist/: two files, <file>.sha256, BUILT-FROM
-make dist DIST_REV=v0.1.0    # another commit or tag
+make dist DIST_REV=v0.2.0    # another commit or tag (once it exists)
 .venv/bin/python -m twine check --strict dist/*.whl dist/*.tar.gz
 ```
 
@@ -120,7 +121,7 @@ differ are refused too.
 - **`ci.yml` gets imscribe and imtypeset as dependencies from PyPI, not from sibling checkouts.**
   `pip install -e '.[dev]'` is what a user's install does, so CI tests that. The cost is the same as
   imscribe's: an index without the pinned versions stops every job. A sibling checkout was not
-  chosen because imfeel's `pyproject.toml` already names a released `imscribe>=0.2.0`.
+  chosen because imfeel's `pyproject.toml` already names a released imscribe floor (`>=0.2.0` when this was written; `>=0.3.0` since round three).
 - **CI runs CPython 3.11 to 3.14 but the classifiers name 3.11 only**: only 3.11 has run. Add a
   classifier when its leg is green.
 - **Both workflows pin every action by commit** (imscribe's `release.yml` commits, copied because
@@ -128,11 +129,11 @@ differ are refused too.
   is held to the stricter rule). The commits were not re-checked against their tags here.
 - **`skip-existing: true` on both upload jobs**, as imscribe has it, with the same cost (see
   "After publishing").
-- **The first release is `0.1.0`, `Development Status :: 3 - Alpha`.**
+- **The first release is `0.1.0`, `Development Status :: 3 - Alpha`.** Round three makes the next one `0.2.0`, same status (the new API is additive and one default moved: `apply_style` writes `font_scale_main`, see `docs/DECISIONS.md`).
 
 ## What was not run
 
 On GitHub: both workflows, the OIDC exchange, the upload, the TestPyPI rehearsal, the pending
-publishers. Against an index: `pip install imfeel` and the `imscribe>=0.2.0` resolution. On another
+publishers. Against an index: `pip install imfeel` and the `imscribe>=0.3.0` resolution (`>=0.2.0` in round two's text). On another
 platform than Linux x86-64, or another CPython than 3.11: anything. With a person at a display:
 the demo from an installed wheel (only `python -m imfeel.demo --list` was run from one).

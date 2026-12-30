@@ -207,6 +207,8 @@ is still coloured (`focus`).
 
 (`item_spacing` y=6: the stale comment in `widgets.py` says 5; the code wins.)
 
+*Round three: these are pptmstr's metrics, `theme.METRICS`, still what `apply_style(palette)` applies. An app can apply others with `apply_style(palette, metrics=...)`; both shipped sets are in 12.3.*
+
 **Colours** (`P.x` = palette role; `dim(c, a)` = same RGB with alpha `a`;
 `mixed(base, over, a)` = `over` at alpha `a` drawn on opaque `base`, result opaque,
 `theme.py:mixed`: `base + (over - base) * a` per channel):
@@ -944,6 +946,7 @@ No pptmstr `list` exists; there are two row styles (I4). Values to lift:
 | text indent | glyph column `_X_GLYPH` then `indent(10.0)` (`inbox.py`) | not adopted |
 | keyboard | Up/Down/PageUp/PageDown/Home/End, Shift extends (I1) | proposal |
 | selection model | `imgui.begin_multi_select` + `MultiSelectFlags_.box_select1d` | spec task `list` |
+| activation (round three) | double-click on a row, or Enter on the cursor row, calls `on_activate(index)` | imfeel's own; see 12.1 |
 
 **Conflict to resolve in `list`:** the rail comment says a *fill* on the focused
 row hurts legibility in `high_contrast` because rows carry saturated state
@@ -1004,7 +1007,7 @@ demo); where imfeel differs from this document, the code is right and this says 
 | I4 selectable rows, 1.75 em, bar | `listview.list_view` | no outline on the focused row; hover/selected fills are the style's `header_hovered` / `header` |
 | I5 `escape_closes` | `shortcuts.escape_closes` | also takes the key for the rest of the frame (`set_key_owner`, lock this frame); `widgets.help_mark` still reads `is_key_pressed(Escape, False)` itself |
 | I6 keyboard scrolling | `scroll.scroll_area` | Scope.WINDOW: hovered wins over focused |
-| I7 drag-edge scroll | `scroll.edge_scroll` | the rule is imscribe's branch rule copied (120 + 10 x distance px/s, max 1500, dt clamp 0.1), vertical only; `list_view` turns off Dear ImGui's own faster box-select scroll by default |
+| I7 drag-edge scroll | `scroll.edge_scroll` | the rule is imscribe's drag-edge rule copied (120 + 10 x distance px/s, max 1500, dt clamp 0.1), vertical only (*round two called its source the unmerged `fix/drag-edge-autoscroll` branch: it shipped in imscribe 0.3.0 as `imscribe.ui.autoscroll`, and imfeel still keeps its own copy*); `list_view` turns off Dear ImGui's own faster box-select scroll by default |
 | I8 `notice` | `extras.notice` | LOUD fill is 2/12 (pptmstr's `faded` quantisation), not 0.18 |
 | I9 ems | all constants in ems | `em()` rounds with Python's `round` (banker's at .5), as pptmstr's `_px` |
 | section 3.4 scrollbar surfaces | `palette.scrollbar_surfaces` | `terminal_bg` dropped: dark is 0.09 / 0.55 (pptmstr 0.11 / 0.57) |
@@ -1206,7 +1209,7 @@ window; whether `C1D8EF` and plain's `695C4A` read well is for the operator's ey
 
 ### 11.6 imscribe: what the demo uses, and what it cannot show
 
-imscribe 0.2.0 has 102 public names (`imscribe.__all__`). The demo (windows `imscribe markdown`, `imscribe
+imscribe 0.2.0 has 102 public names (`imscribe.__all__`; round three: 0.4.0's is unchanged at 102 names per the lead's read, and 0.4's new members are methods and `COPY_FORMATS` that this count and the demo's coverage test cannot see). The demo (windows `imscribe markdown`, `imscribe
 stream`, `imscribe diff`, `imscribe find`) draws **36** of them; the other **66** are listed in
 `imfeel.demo.imscribe_docs.NOT_SHOWN` with a reason, and `tests/test_demo.py` fails if a name is neither
 (it also fails if a name is both, or a listed name leaves `__all__`). Each shown name is declared by a page,
@@ -1263,3 +1266,73 @@ imscribe):
 | combo colours | `palette.header_colours`, `theme.combo_contrasts`, `values.combo` | light and plain selected fills change |
 | demo | `demo/app.py` (`draw_page`), `imscribe_features.py`, `values_page.py` | 16 windows |
 | real-display checks | `scripts/display/*.py`, `make display-checks` | Xvfb only; injected input |
+
+---
+
+## 12. Round three: additions
+
+Added by task `r3-docs2` from the code at the tip of `feat/round-3` and the board results of `r3-list`, `r3-popup-wheel`, `r3-metrics`, `r3-list-popup` and `r3-imscribe04`. Every default below is shown, labelled, in the demo (`python -m imfeel.demo`: the List, Scroll area and Theme windows) *except the popup rule (12.2), which has no labelled demo line: see the note there*. **Nothing here was looked at on a real display**; the tests drive simulated input.
+
+### 12.1 `list_view` activation (imfeel's, no pptmstr source)
+
+| input | does | when |
+|---|---|---|
+| double-click on a row | `on_activate(index)` of the clicked row | the pointer is on the row itself (the row's selectable is Dear ImGui's hovered item), not on a button the row drew; always on, **also with `keys=False`** |
+| Enter or keypad Enter | `on_activate(cursor)` | the list is focused or hovered (`shortcut(Scope.WINDOW, hovered=wheels_here())`, as the other keys); the cursor row is selected (with no cursor yet, the first selected row); not while a text field wants the keyboard; **off with `keys=False`**; one call per press, no repeat |
+| a popup open above the list | neither Enter nor the row keys act | see 12.2 |
+
+Activation is a call, not a change of the selection, so `list_view`'s return value (the selection changed) is not True for it. Keyboard navigation is never turned on. Demo: the List window's `Convention:` labels and its "last activated: row N   activations: K" line.
+
+### 12.2 The popup rule
+
+A popup open above a window (a combo's list, a context menu, a modal) owns that window's **wheel, press and keys**, wherever the pointer is:
+
+| | with a popup open above | source |
+|---|---|---|
+| `scroll_area` / `scroll_window` keys | none claimed | `scroll._service` (round two, `_popup_above()`) |
+| wheel: ends follow-tail | **no** (an upward wheel over the popup is the popup's) | round three |
+| press: begins a drag-edge scroll | **no** if the press is on the popup (`HoveredFlags_.no_popup_hierarchy`); a press beside it still is the area's | round three |
+| `list_view` row keys and Enter | none | round three (`listview` imports `scroll._popup_above`) |
+| a **tooltip** | **does not block**: it is not on the popup stack, so wheel and keys reach the area | tested |
+
+Not covered: Dear ImGui's own wheel beside a non-modal combo's list scrolls the window and closes the combo (follow-up (h), `docs/FOR-COORDINATOR.md`). *Demo: the rule is stated in the `scroll` and `list_view` docstrings and tested (`tests/test_scroll_popup.py`, `tests/test_list_popup.py`); the demo has no labelled line for it, which this task could not add (it may not edit the demo) and has reported to the lead.*
+
+### 12.3 Metrics sets (`StyleMetrics`, `METRIC_SETS`)
+
+`apply_style(palette, metrics=METRICS | ORBITAL_METRICS | a with_ copy, scale=1.0)`. Ems at the 16 px UI font; px = ems x 16 x `scale` (whole pixels, half up). The pptmstr column is 3.3's table (source `pptmstr theme.py:apply_style`). The orbital column's source is `orbital/theme.py: apply_style` where a value is given; **"default" means orbital sets nothing and Dear ImGui's own default is taken** (measured from `imgui.Style()` by the builder), so an orbital app looks as orbital does.
+
+| `StyleMetrics` field | pptmstr em (px) | orbital em (px) | orbital's source |
+|---|---|---|---|
+| `window_padding` | (0.5, 0.5) (8, 8) | (0.5, 0.5) (8, 8) | `window_padding ImVec2(8, 8)` |
+| `frame_padding` | (0.5625, 0.375) (9, 6) | (0.4375, 0.25) (7, 4) | `frame_padding ImVec2(7, 4)` |
+| `item_spacing` | (0.5, 0.375) (8, 6) | (0.5, 0.3125) (8, 5) | `item_spacing ImVec2(8, 5)` |
+| `cell_padding` | (0.375, 0.1875) (6, 3) | (0.375, 0.1875) (6, 3) | `cell_padding ImVec2(6, 3)` |
+| `frame_rounding` | 0.3125 (5) | 0.125 (2) | `frame_rounding 2.0` |
+| `grab_rounding` | 0.3125 (5) | 0.125 (2) | `grab_rounding 2.0` |
+| `tab_rounding` | 0.3125 (5) | 0 (0) | `tab_rounding 0.0` |
+| `popup_rounding` | 0.25 (4) | 0 (0) | default |
+| `scrollbar_rounding` | 0.5 (8) | 0 (0) | `scrollbar_rounding 0.0` |
+| `scrollbar_size` | 1.0 (16) | 0.75 (12) | `scrollbar_size 12.0` |
+| `scrollbar_padding` | 0.1875 (3) | 0.125 (2) | default |
+| `grab_min_size` | 0.625 (10) | 0.625 (10) | `grab_min_size 10.0` |
+| `window_border_size` (px) | 1 | 1 | `window_border_size 1.0` |
+| `frame_border_size` (px) | 0 (an `outlined` palette: 1) | 1 | `frame_border_size 1.0` |
+| `popup_border_size` (px) | 0 (an `outlined` palette: 1) | 1 | default |
+| `child_border_size` (px) | 1 (`outlined`: 2) | 1 | default |
+| `child_border_size_outlined` (px) | 2 | 2 | (the field's default) |
+| `outline_size` (px) | 1 | 1 | (the field's default) |
+
+Also set, in both and not a `StyleMetrics` field: `window_rounding` 0 and `child_rounding` 0 (orbital sets both to 0.0 too). An `outlined` palette uses the **larger** of the metrics' frame or popup border and `outline_size`. Not carried from orbital: ImPlot padding (`orbital/ui/telemetry.py: style_implot`, not `ImGuiStyle`). *Basis: orbital's file read and its values grepped by this author, and `ORBITAL_METRICS` read in `src/imfeel/theme.py`; the test `tests/test_theme.py` asserts the pixels at scale 1 (the builder's run). Demo: the Theme window's `metrics` combo, its px table beside the ems, and the `Convention:` label naming `orbital/theme.py apply_style`.*
+
+### 12.4 `scale` and fonts
+
+| `apply_style` argument | default | effect |
+|---|---|---|
+| `scale` | 1.0 | multiplies every em value |
+| `scale_fonts` | **True** | also sets `style.font_scale_main = scale`; `False` leaves `font_scale_main` as the host set it |
+
+At scale 2 (headless, imgui-bundle 1.92.900, the builder's run): font 13 to 26 px, `fonts.em(1)` 13 to 26, `small_button`'s pushed 14 px text to 28, its height 22 to 42. **Typeset text does not follow**: an app rebuilds `imscribe_theme(RenderingConfig(scale=...))`. hello_imgui's `font_scale_dpi` is separate and multiplies; whether hello_imgui writes `font_scale_main` was not checked. Demo: the Theme window's `scale` combo (1, 1.25, 1.5, 2) and the line "style.font_scale_main ... font ... px".
+
+### 12.5 `list_view` ids
+
+`list_view(..., ids=)`: the selection, anchor and cursor follow the ids across an insert or delete; an id that is gone leaves the selection and returns True; duplicate ids or `len(ids) != count` raise `ValueError`; `Selection.ids()` lists the selected ids. Without `ids`, rows are indices. In id mode the indices a caller reads and writes mean the list as last drawn. Demo: the List window's "insert a row above the selection" and "delete the row above the selection" buttons, and the "first selected: rows ... (at positions ...)" line.

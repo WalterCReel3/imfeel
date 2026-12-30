@@ -140,7 +140,7 @@ from .widgets import (
     small_button_width,
 )
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "CTRL_ENTER_SUBMITS",

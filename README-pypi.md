@@ -18,7 +18,9 @@ pip install imfeel
 
 - **A semantic palette** as data (`imfeel.Palette`, a frozen dataclass of named
   roles) with five themes in `imfeel.THEMES`, and `apply_style(palette)`, which
-  sets `ImGuiStyle` once. Sizes are in ems of the UI font. The palette is passed
+  sets `ImGuiStyle` once; `apply_style(palette, metrics=ORBITAL_METRICS)`
+  applies orbital's sizes instead of pptmstr's, and `scale` also scales Dear
+  ImGui's fonts. Sizes are in ems of the UI font. The palette is passed
   explicitly or through `use_palette`, never a module global that panels import.
 - **Widgets** with one convention each: `button`, `small_button`, `safe_button`
   (mouse release only, never Space or Enter, for actions that cannot be undone),
@@ -29,7 +31,9 @@ pip install imfeel
   hovered, routed with `imgui.shortcut`, never by turning on keyboard
   navigation; drag-edge auto-scroll that works with imscribe views; follow-tail).
 - **`list_view`**: rows of one height on Dear ImGui's native multi-select and
-  box-select, with keyboard row movement, cheap at 10,000 rows.
+  box-select, with keyboard row movement, cheap at 10,000 rows; a double-click
+  or Enter activates a row (`on_activate=`), and `ids=` keeps the selection on
+  the same items when rows are inserted or deleted.
 - **Value controls** (`slider_float`, `drag_int`, `combo`, ...) that answer the
   arrow keys, and **shortcuts** (`escape_closes`, `copy_shortcut`) so Escape and
   copy behave the same everywhere.
@@ -48,7 +52,7 @@ python -m imfeel.demo
 ## Pins
 
 imfeel requires `imgui-bundle==1.92.900` exactly, the version imscribe and
-imtypeset are built for, and `imscribe>=0.2.0`. It cannot be installed beside
+imtypeset are built for, and `imscribe>=0.3.0`. It cannot be installed beside
 anything that needs another `imgui-bundle`. An application that pins its own
 dependencies pins that one with it.
 
