@@ -640,3 +640,381 @@ def test_a_list_that_becomes_empty_drops_every_row_and_says_so(ui: Sim) -> None:
     assert rig.selection.anchor is None and rig.selection.cursor is None
     ui.frame(rig)
     assert rig.changes[-1] is False
+
+
+# -- row activation (round three, B1) ----------------------------------------------------------
+
+
+def double_click_row(ui: Sim, rig: Rig, row: int) -> None:
+    """Two clicks on one row, 3 frames apart (0.05 s, inside Dear ImGui's 0.3 s)."""
+    ui.click((100.0, y(row)), rig)
+    ui.click((100.0, y(row)), rig)
+    ui.frames(2, rig)
+
+
+def activating(**kw: Any) -> tuple[Rig, list[int]]:
+    heard: list[int] = []
+    return Rig(on_activate=heard.append, **kw), heard
+
+
+def test_a_double_click_activates_the_row_under_the_pointer(ui: Sim) -> None:
+    rig, heard = activating(count=50)
+    ui.frames(3, rig)
+    double_click_row(ui, rig, 3)
+    assert heard == [3]
+    assert rig.picked == [3]  # and the row is selected, as a click leaves it
+
+
+def test_a_double_click_on_a_row_other_than_the_cursor_row_activates_that_row(ui: Sim) -> None:
+    rig, heard = activating(count=50)
+    ui.frames(3, rig)
+    click_row(ui, rig, 1)
+    double_click_row(ui, rig, 4)
+    assert heard == [4]
+    assert rig.picked == [4]
+
+
+def test_a_single_click_does_not_activate(ui: Sim) -> None:
+    rig, heard = activating(count=50)
+    ui.frames(3, rig)
+    click_row(ui, rig, 2)
+    ui.frames(30, rig)  # and waiting does not turn it into one
+    click_row(ui, rig, 5)
+    assert heard == []
+
+
+def test_a_double_click_does_not_break_ctrl_shift_or_box_select(ui: Sim) -> None:
+    rig, heard = activating(count=50)
+    ui.frames(3, rig)
+    click_row(ui, rig, 2)
+    ctrl(ui, rig)
+    click_row(ui, rig, 4)
+    assert rig.picked == [2, 4]
+    ctrl(ui, rig, down=False)
+    shift(ui, rig)
+    click_row(ui, rig, 6)
+    assert rig.picked == [4, 5, 6]
+    shift(ui, rig, down=False)
+    assert heard == []
+
+
+def test_a_double_click_on_a_button_in_a_row_does_not_activate_the_row(ui: Sim) -> None:
+    rig, heard = activating(count=20)
+    pressed: list[int] = []
+
+    def content(i: int, selected: bool) -> None:
+        imgui.text(f"Row {i}")
+        imgui.same_line(150.0)
+        if imgui.small_button(f"b{i}"):
+            pressed.append(i)
+
+    rig.content = content
+    ui.frames(3, rig)
+    ui.click((160.0, y(2)), rig)
+    ui.click((160.0, y(2)), rig)
+    ui.frames(2, rig)
+    assert pressed
+    assert heard == []
+
+
+def test_enter_activates_the_cursor_row(ui: Sim) -> None:
+    rig, heard = activating(count=50)
+    start(ui, rig, row=3)
+    press(ui, rig, imgui.Key.enter)
+    assert heard == [3]
+    press(ui, rig, imgui.Key.down_arrow)
+    press(ui, rig, imgui.Key.enter)
+    assert heard == [3, 4]
+
+
+def test_the_keypad_enter_activates_too(ui: Sim) -> None:
+    rig, heard = activating(count=50)
+    start(ui, rig, row=3)
+    press(ui, rig, imgui.Key.keypad_enter)
+    assert heard == [3]
+
+
+def test_enter_is_one_activation_per_press_not_repeating(ui: Sim) -> None:
+    rig, heard = activating(count=50)
+    start(ui, rig, row=3)
+    ui.tap(imgui.Key.enter, rig, hold=40)
+    assert heard == [3]
+
+
+def test_enter_with_nothing_selected_does_nothing(ui: Sim) -> None:
+    rig, heard = activating(count=50)
+    ui.frames(3, rig)
+    ui.mouse_move(100.0, y(1))
+    ui.frames(3, rig)
+    press(ui, rig, imgui.Key.enter)
+    assert heard == []
+
+
+def test_enter_works_when_the_list_is_focused_and_not_hovered(ui: Sim) -> None:
+    rig, heard = activating(count=50)
+    start(ui, rig, row=3, how="focused")
+    press(ui, rig, imgui.Key.enter)
+    assert heard == [3]
+
+
+def test_enter_does_nothing_when_the_list_is_neither_hovered_nor_focused(ui: Sim) -> None:
+    rig, heard = activating(count=50)
+    ui.frames(3, rig)
+    click_row(ui, rig, 3)
+    ui.click(AWAY, rig)
+    ui.frames(3, rig)
+    press(ui, rig, imgui.Key.enter)
+    assert heard == []
+
+
+def test_enter_does_not_activate_while_a_text_field_is_being_typed_in(ui: Sim) -> None:
+    rig, heard = activating(count=50, size=(300.0, 150.0))
+    text = [""]
+
+    def body() -> None:
+        imgui.set_next_item_width(200.0)
+        _, text[0] = imgui.input_text("##field", text[0])
+        rig()
+
+    ui.frames(3, body)
+    ui.click((100.0, 8.0 + 60.0), body)  # a row (the list sits under the field)
+    ui.frames(2, body)
+    assert rig.picked
+    ui.click((50.0, 15.0), body)  # into the field
+    ui.mouse_move(100.0, 8.0 + 100.0)  # the pointer back over the list
+    ui.frames(3, body)
+    assert ui.io.want_text_input
+    ui.tap(imgui.Key.enter, body, hold=2)
+    ui.frames(2, body)
+    assert heard == []
+
+
+def test_keys_false_turns_enter_off_and_leaves_the_double_click(ui: Sim) -> None:
+    rig, heard = activating(count=50, keys=False)
+    start(ui, rig, row=3)
+    press(ui, rig, imgui.Key.enter)
+    assert heard == []
+    double_click_row(ui, rig, 3)
+    assert heard == [3]
+
+
+def test_without_a_callback_enter_and_double_click_are_harmless(ui: Sim) -> None:
+    rig = Rig(count=50)
+    start(ui, rig, row=3)
+    press(ui, rig, imgui.Key.enter)
+    double_click_row(ui, rig, 2)
+    assert rig.picked == [2]
+
+
+def test_activation_does_not_say_the_selection_changed(ui: Sim) -> None:
+    rig, heard = activating(count=50)
+    start(ui, rig, row=3)
+    rig.changes.clear()
+    press(ui, rig, imgui.Key.enter)
+    assert heard == [3] and not any(rig.changes)
+
+
+def test_activation_leaves_keyboard_navigation_off(ui: Sim) -> None:
+    rig, _ = activating(count=50)
+    start(ui, rig, row=3)
+    press(ui, rig, imgui.Key.enter)
+    assert ui.io.config_flags & NAV == 0
+
+
+# -- a selection that follows ids (round three, B2) --------------------------------------------
+
+
+def with_ids(count: int = 50, **kw: Any) -> Rig:
+    """A list whose rows are named `r0`, `r1`, ...; `rig.kw["ids"]` is what the caller owns."""
+    rig = Rig(count=count, **kw)
+    rig.kw["ids"] = [f"r{i}" for i in range(count)]
+    return rig
+
+
+def set_ids(rig: Rig, ids: list[str]) -> None:
+    rig.kw["ids"] = ids
+    rig.count = len(ids)
+
+
+def test_inserting_a_row_above_keeps_the_same_rows_selected(ui: Sim) -> None:
+    rig = with_ids()
+    ui.frames(3, rig)
+    click_row(ui, rig, 3)
+    ctrl(ui, rig)
+    click_row(ui, rig, 5)
+    ctrl(ui, rig, down=False)
+    assert rig.selection.ids() == ["r3", "r5"]
+    set_ids(rig, ["new", *rig.kw["ids"]])
+    rig.changes.clear()
+    ui.frame(rig)
+    assert rig.picked == [4, 6]
+    assert rig.selection.ids() == ["r3", "r5"]
+    assert not any(rig.changes)  # the same items are selected: nothing to report
+    assert (4, True) in rig.drawn and (3, False) in rig.drawn
+
+
+def test_deleting_a_row_above_keeps_the_same_rows_selected(ui: Sim) -> None:
+    rig = with_ids()
+    ui.frames(3, rig)
+    click_row(ui, rig, 5)
+    set_ids(rig, rig.kw["ids"][2:])
+    ui.frame(rig)
+    assert rig.picked == [3] and rig.selection.ids() == ["r5"]
+
+
+def test_deleting_a_selected_row_drops_only_that_row_and_says_so(ui: Sim) -> None:
+    rig = with_ids()
+    ui.frames(3, rig)
+    click_row(ui, rig, 3)
+    shift(ui, rig)
+    click_row(ui, rig, 6)
+    shift(ui, rig, down=False)
+    assert rig.selection.ids() == ["r3", "r4", "r5", "r6"]
+    ids = list(rig.kw["ids"])
+    del ids[4]
+    set_ids(rig, ids)
+    ui.frame(rig)
+    assert rig.selection.ids() == ["r3", "r5", "r6"]
+    assert rig.changes[-1] is True
+    ui.frame(rig)
+    assert rig.changes[-1] is False
+
+
+def test_the_anchor_and_the_cursor_follow_their_rows(ui: Sim) -> None:
+    rig = with_ids()
+    start(ui, rig, row=3)
+    shift(ui, rig)
+    press(ui, rig, imgui.Key.down_arrow)
+    press(ui, rig, imgui.Key.down_arrow)
+    assert (rig.selection.anchor, rig.selection.cursor) == (3, 5)
+    set_ids(rig, ["a", "b", *rig.kw["ids"]])
+    ui.frame(rig)
+    assert (rig.selection.anchor, rig.selection.cursor) == (5, 7)
+    assert rig.selection.ids() == ["r3", "r4", "r5"]
+
+
+def test_a_deleted_anchor_or_cursor_is_forgotten(ui: Sim) -> None:
+    rig = with_ids()
+    start(ui, rig, row=3)
+    set_ids(rig, [i for i in rig.kw["ids"] if i != "r3"])
+    ui.frame(rig)
+    assert rig.picked == []
+    assert rig.selection.anchor is None and rig.selection.cursor is None
+
+
+def test_the_keys_continue_from_the_cursor_after_an_insert(ui: Sim) -> None:
+    rig = with_ids()
+    start(ui, rig, row=3)
+    set_ids(rig, ["x", "y", "z", *rig.kw["ids"]])
+    ui.frames(2, rig)
+    press(ui, rig, imgui.Key.down_arrow)
+    assert rig.selection.ids() == ["r4"]
+    press(ui, rig, imgui.Key.enter)  # (no callback: harmless)
+
+
+def test_enter_after_an_insert_activates_the_row_it_was_on(ui: Sim) -> None:
+    heard: list[int] = []
+    rig = with_ids(on_activate=heard.append)
+    start(ui, rig, row=3)
+    set_ids(rig, ["x", "y", *rig.kw["ids"]])
+    ui.frames(2, rig)
+    press(ui, rig, imgui.Key.enter)
+    assert heard == [5]
+    assert rig.kw["ids"][heard[0]] == "r3"
+
+
+def test_a_shift_click_after_an_insert_ranges_from_the_row_that_was_the_anchor(ui: Sim) -> None:
+    rig = with_ids()
+    start(ui, rig, row=3)  # anchor r3
+    set_ids(rig, ["x", "y", *rig.kw["ids"]])  # now row 5
+    ui.frames(2, rig)
+    shift(ui, rig)
+    click_where_drawn(ui, rig, 6)
+    assert rig.selection.ids() == ["r3", "r4"]  # rows 5..6, not 3..6
+
+
+def test_a_shift_click_after_a_delete_ranges_from_the_row_that_was_the_anchor(ui: Sim) -> None:
+    rig = with_ids()
+    start(ui, rig, row=5)
+    set_ids(rig, rig.kw["ids"][3:])  # r5 is row 2
+    ui.frames(2, rig)
+    shift(ui, rig)
+    click_where_drawn(ui, rig, 4)
+    assert rig.selection.ids() == ["r5", "r6", "r7"]
+
+
+def test_ctrl_a_and_escape_work_with_ids(ui: Sim) -> None:
+    rig = with_ids(count=6)
+    start(ui, rig, row=2)
+    ctrl(ui, rig)
+    press(ui, rig, imgui.Key.a)
+    ctrl(ui, rig, down=False)
+    assert rig.selection.ids() == [f"r{i}" for i in range(6)]
+    set_ids(rig, ["new", *rig.kw["ids"]])
+    ui.frame(rig)
+    assert len(rig.selection) == 6 and 0 not in rig.selection
+    press(ui, rig, imgui.Key.escape)
+    assert rig.picked == []
+
+
+def test_a_box_select_works_after_an_insert(ui: Sim) -> None:
+    rig = with_ids()
+    ui.frames(3, rig)
+    click_row(ui, rig, 1)
+    set_ids(rig, ["x", *rig.kw["ids"]])
+    ui.frames(2, rig)
+    ui.mouse_move(100.0, y(3))  # r2, which was not selected
+    ui.frames(2, rig)
+    ui.mouse_button(0, True)
+    ui.frames(2, rig)
+    for row in (4, 5):
+        ui.mouse_move(100.0, y(row))
+        ui.frames(2, rig)
+    ui.mouse_button(0, False)
+    ui.frames(2, rig)
+    assert rig.selection.ids() == ["r2", "r3", "r4"]
+
+
+def test_ids_are_adopted_by_a_selection_you_filled_by_index(ui: Sim) -> None:
+    rig = with_ids(selection=Selection([2, 4]))
+    ui.frames(2, rig)
+    assert rig.selection.ids() == ["r2", "r4"] and rig.picked == [2, 4]
+
+
+def test_without_ids_a_selection_is_still_indices() -> None:
+    s = Selection([1, 3])
+    assert s.ids() == [1, 3]
+
+
+def test_ids_that_repeat_or_do_not_match_the_count_are_refused(ui: Sim) -> None:
+    rig = with_ids(count=3)
+    rig.kw["ids"] = ["a", "b", "a"]
+    with pytest.raises(ValueError, match="repeat"):
+        ui.frame(rig)
+
+
+def test_ids_of_the_wrong_length_are_refused(ui: Sim) -> None:
+    rig = with_ids(count=3)
+    rig.kw["ids"] = ["a", "b"]
+    with pytest.raises(ValueError, match="count"):
+        ui.frame(rig)
+
+
+def test_a_list_given_up_on_ids_goes_back_to_indices(ui: Sim) -> None:
+    rig = with_ids()
+    ui.frames(3, rig)
+    click_row(ui, rig, 3)
+    del rig.kw["ids"]
+    ui.frames(2, rig)
+    rig.count = 60
+    ui.frame(rig)
+    assert rig.picked == [3]
+
+
+def test_a_ten_thousand_row_list_with_ids_stays_cheap_while_unchanged(ui: Sim) -> None:
+    rig = with_ids(count=10_000)
+    ui.frames(3, rig)
+    assert len(rig.drawn) < 30
+    snapshot = rig.selection._ids
+    ui.frames(2, rig)
+    assert rig.selection._ids is snapshot  # no rebuild when the ids did not change

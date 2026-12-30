@@ -18,6 +18,8 @@ and `j`/`k` in another (docs/DEFAULTS.md I1, I4). `list_view` is one answer:
   Up/Down move the selection one row, PageUp/PageDown a page, Home/End to the ends,
   and **Shift extends** from the anchor; routed with `imfeel.shortcuts.shortcut` when
   the list is focused or hovered, applied to the same `Selection`.
+- **Activation**: a double-click on a row, or Enter on the cursor row, calls `on_activate`.
+- **Ids**: pass `ids` and the selection follows items through inserts and deletes above it.
 - **Cheap**: `ImGuiListClipper` with a known row height, so a 10,000-row list submits
   only the rows in view (plus the range anchor, which must never be clipped).
 - **One row height**: 1.75 em (28 px at 16, a button's frame), no gap between rows,
@@ -36,7 +38,7 @@ Decision recorded in docs/DECISIONS.md.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Hashable, Mapping, Sequence
 from types import MappingProxyType
 
 from imgui_bundle import imgui
@@ -86,6 +88,13 @@ class Selection:
     A set of selected row indices, with the two rows a keyboard needs: where a range starts
     (`anchor`) and where the keyboard is (`cursor`). Held by the caller, one per list.
 
+    **Ids.** Rows are indices, so inserting or deleting a row above the selection would move
+    it onto the wrong rows. Give `list_view` an `ids` sequence (one hashable per row) and the
+    selection, the anchor and the cursor follow the *ids*: the list renumbers them each frame
+    the ids change, and forgets a row whose id is gone. The indices you read and write
+    (`indices()`, `select`, `set_only`, `in`) always mean the list **as `list_view` last drew
+    it**; `ids()` names the selected rows by id. With no `ids` nothing changes: indices.
+
     `apply_requests` is the standard adapter for Dear ImGui's multi-select: the requests
     `begin_multi_select` and `end_multi_select` return are "clear / select all" and "select
     or unselect this inclusive range", applied here to a Python set. Rows are indices; map
@@ -93,12 +102,13 @@ class Selection:
     adapter over an ImGui storage, but cannot be iterated from Python.)
     """
 
-    __slots__ = ("_items", "anchor", "cursor")
+    __slots__ = ("_ids", "_items", "anchor", "cursor")
 
     def __init__(self, items: object = ()) -> None:
         self._items: set[int] = {int(i) for i in items}  # type: ignore[attr-defined]
         self.anchor: int | None = None
         self.cursor: int | None = None
+        self._ids: tuple[Hashable, ...] | None = None  # the ids the indices above refer to
 
     def __contains__(self, index: object) -> bool:
         return index in self._items
@@ -115,6 +125,17 @@ class Selection:
     def indices(self) -> list[int]:
         """The selected rows, ascending."""
         return sorted(self._items)
+
+    def ids(self) -> list[Hashable]:
+        """
+        The selected rows' ids, in row order: the ids `list_view` last saw. Without `ids` (or
+        before the first frame) a row's id is its index, so this is `indices()`.
+        """
+        rows = self.indices()
+        known = self._ids
+        if known is None:
+            return list(rows)
+        return [known[i] for i in rows if i < len(known)]
 
     def clear(self) -> None:
         self._items.clear()
@@ -154,6 +175,36 @@ class Selection:
             if value is not None and value >= count:
                 setattr(self, name, None)
         return len(self._items) != before
+
+    def _follow(self, ids: Sequence[Hashable]) -> tuple[bool, bool]:
+        """
+        Renumber to a list whose rows are now `ids`. Returns `(changed, moved)`: a selected row
+        was forgotten (its id is gone), and any index (selected, anchor or cursor) moved.
+
+        The first call only adopts `ids` (the indices were made against that list). Ids that
+        are unchanged since the last call cost one comparison, not a rebuild.
+        """
+        new = ids if isinstance(ids, tuple) else tuple(ids)
+        old = self._ids
+        if old == new:
+            return False, False
+        where = {key: i for i, key in enumerate(new)}
+        if len(where) != len(new):
+            raise ValueError("list_view: ids must not repeat")
+        self._ids = new
+        if old is None:
+            return False, False
+        known = len(old)
+
+        def moved_to(index: int | None) -> int | None:
+            return where.get(old[index]) if index is not None and 0 <= index < known else None
+
+        items = {n for n in map(moved_to, self._items) if n is not None}
+        changed = len(items) != len(self._items)
+        anchor, cursor = moved_to(self.anchor), moved_to(self.cursor)
+        moved = (items, anchor, cursor) != (self._items, self.anchor, self.cursor)
+        self._items, self.anchor, self.cursor = items, anchor, cursor
+        return changed, moved
 
     def apply_requests(self, ms_io: imgui.MultiSelectIO) -> bool:
         """
@@ -213,6 +264,7 @@ _KEYS: tuple[tuple[imgui.Key, bool], ...] = (
     (imgui.Key.end, False),
 )
 _SHIFT = int(imgui.Key.mod_shift.value)
+_ENTER = (int(imgui.Key.enter.value), int(imgui.Key.keypad_enter.value))
 
 
 def _keyed_row(here: bool, cursor: int | None, count: int, page: int) -> tuple[int, bool] | None:
@@ -272,6 +324,8 @@ def list_view(
     border: bool = False,
     row_height: float = ROW_HEIGHT_EMS,
     palette: Palette | None = None,
+    ids: Sequence[Hashable] | None = None,
+    on_activate: Callable[[int], None] | None = None,
 ) -> bool:
     """
     A scrolling list of `count` rows; `row(index, selected)` draws each one in view. True the
@@ -293,6 +347,21 @@ def list_view(
     pushes it must pop. Rows have no gap between them. `selection` is also changed by you
     (`selection.set_only(3)`); the list shows it the same frame.
 
+    **Activation.** A double-click on a row, or Enter (or the keypad's) with the list hovered or
+    focused, calls `on_activate(index)` with that row: the clicked one, or the cursor row
+    (nothing, if the cursor is not on a selected row). It is a call, not a change of the
+    selection, so it does not make the return value True. Enter does not repeat, and does
+    nothing while a text field is being typed in. `keys=False` turns Enter off with the other
+    keys (the keyboard is off; a caller who wants Enter for something else can have it), and
+    leaves the double-click.
+
+    **Ids.** `ids` is one hashable per row (`len(ids) == count`, no repeats). With it the
+    `selection`, its anchor and its cursor follow the ids when rows are inserted or deleted,
+    so a selection stays on the same items; `on_activate` still gets an index (`ids[index]`
+    is the item). Rows whose id is gone leave the selection and that frame returns True.
+    Cost: one tuple comparison a frame while the ids are unchanged; an O(count) rebuild when
+    they change. Without `ids`, rows are indices, as before.
+
     Never turns keyboard navigation on. Selection requests are Dear ImGui's, applied to
     `selection`; the keys are imfeel's and move the same set.
     """
@@ -301,6 +370,13 @@ def list_view(
     pad = em(ROW_PADDING_X_EMS)
     bar = em(ROW_EDGE_BAR_EMS)
     changed = False
+    renumbered = False
+    if ids is not None:
+        if len(ids) != max(count, 0):
+            raise ValueError(f"list_view: {len(ids)} ids for count={count}")
+        changed, renumbered = selection._follow(ids)
+    else:
+        selection._ids = None
     # keys=False on the area: Up/Down move the *selection* here, not the scroll.
     with scroll_area(ident, size, keys=False, border=border, palette=p) as area:
         if not area.visible:
@@ -308,7 +384,7 @@ def list_view(
         storage = imgui.get_state_storage()
         last_count = imgui.get_id("##imfeel_list_count")
         if storage.get_int(last_count, -1) != count:
-            changed = selection.retain_below(max(count, 0))
+            changed = selection.retain_below(max(count, 0)) or changed
             storage.set_int(last_count, count)
         if count <= 0:
             return changed
@@ -319,18 +395,23 @@ def list_view(
         page = max(1, int(view_h // height) - 1)
 
         want_row: int | None = None
-        sync_anchor = False
+        activate: int | None = None
+        sync_anchor = renumbered  # the rows moved under Dear ImGui's own range source
         if keys and not imgui.get_io().want_text_input:
             cursor = selection.cursor
             if cursor is None and selection:
                 cursor = selection.indices()[0]
-            moved = _keyed_row(wheels_here(), cursor, count, page)
+            here = wheels_here()
+            moved = _keyed_row(here, cursor, count, page)
             if moved is not None:
                 row_to, extend = moved
                 _move(selection, row_to, extend and not single)
                 want_row = row_to
                 sync_anchor = True
                 changed = True
+            elif on_activate is not None and cursor is not None and cursor in selection:
+                if any(shortcut(key, scope=Scope.WINDOW, hovered=here) for key in _ENTER):
+                    activate = cursor
 
         flags = MULTI_SELECT_FLAGS
         if not native_edge_scroll:
@@ -340,13 +421,12 @@ def list_view(
         ms_io = imgui.begin_multi_select(flags, len(selection), count)
         changed = selection.apply_requests(ms_io) or changed
         range_src = int(ms_io.range_src_item)
-        if sync_anchor and selection.anchor is not None:
-            # The keys moved the anchor; Dear ImGui's own range source (where a Shift+click
-            # starts from) only follows the mouse, so tell it where the keys left it.
-            imgui.get_current_context().current_multi_select.storage.range_src_item = (
-                selection.anchor
-            )
-            range_src = selection.anchor
+        if sync_anchor:
+            # The keys (or an insert or delete above) moved the anchor; Dear ImGui's own range
+            # source (where a Shift+click starts from) only follows the mouse, so tell it where
+            # the anchor is now: a row, or no row when the anchor's row is gone.
+            range_src = _NO_ITEM if selection.anchor is None else selection.anchor
+            imgui.get_current_context().current_multi_select.storage.range_src_item = range_src
 
         imgui.push_style_var(imgui.StyleVar_.item_spacing, imgui.ImVec2(style.item_spacing.x, 0.0))
         line = float(imgui.get_text_line_height())
@@ -366,8 +446,16 @@ def list_view(
                 if selected:
                     low, high = imgui.get_item_rect_min(), imgui.get_item_rect_max()
                     draw.add_rect_filled(low, imgui.ImVec2(low.x + bar, high.y), focus)
+                row_id = imgui.get_item_id()
                 imgui.set_cursor_pos(imgui.ImVec2(at.x + pad, at.y + (height - line) / 2.0))
                 row(n, selected)
+                # Only when the pointer is on the row itself, not on a button the row drew.
+                if (
+                    on_activate is not None
+                    and imgui.is_mouse_double_clicked(imgui.MouseButton_.left)
+                    and imgui.get_current_context().hovered_id == row_id
+                ):
+                    activate = n
                 imgui.set_cursor_pos(imgui.ImVec2(at.x, at.y + height))
                 imgui.dummy(imgui.ImVec2(0.0, 0.0))
                 imgui.pop_id()
@@ -375,6 +463,9 @@ def list_view(
 
         ms_io = imgui.end_multi_select()
         changed = selection.apply_requests(ms_io) or changed
+
+        if activate is not None and on_activate is not None:
+            on_activate(activate)
 
         if want_row is not None:
             # Keep the keyboard's row in view. Rows are one height and touch, so where a row is
