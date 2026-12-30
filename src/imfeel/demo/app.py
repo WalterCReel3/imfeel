@@ -117,7 +117,12 @@ def build_runner(
 
     def before_frame() -> None:
         if app.dirty:
-            apply_style(app.palette, metrics=METRIC_SETS[app.metrics_name], scale=app.scale)
+            apply_style(
+                app.palette,
+                metrics=METRIC_SETS[app.metrics_name],
+                scale=app.scale,
+                scale_fonts=True,  # so the combo can go from 2 back to 1
+            )
             hello_imgui.get_runner_params().imgui_window_params.background_color = to_imvec4(
                 app.palette.bg
             )

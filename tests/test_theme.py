@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import threading
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from imgui_bundle import imgui
@@ -141,15 +142,20 @@ GOLDEN_AT_3B54529 = {
 def test_the_default_metrics_give_the_style_of_3b54529_exactly(
     sim: Sim, scale: float, name: str
 ) -> None:
-    """No `metrics=`: every style value is what it was. (`scale_fonts=False` at 1.25: that one
-    new write, `font_scale_main`, is the only difference and is tested below.)"""
+    """No `metrics=`: every style value is what it was. (`scale_fonts=False` at 1.25: the one
+    new write, `font_scale_main` at a scale other than 1, is the only difference; tested below.)
+    At 1.0 the default call writes nothing new, on a fresh style and on a used one."""
     style = imgui.Style()
     apply_style(THEMES[name], scale=scale, scale_fonts=False, style=style)
     assert style_digest(style) == GOLDEN_AT_3B54529[(scale, name)]
-    if scale == 1.0:  # and with the font write: a fresh style already has font_scale_main 1
+    if scale == 1.0:
         fresh = imgui.Style()
         apply_style(THEMES[name], style=fresh)
         assert style_digest(fresh) == GOLDEN_AT_3B54529[(scale, name)]
+        used = imgui.Style()
+        used.font_scale_main = 1.5  # a host-modified style: untouched by the default call
+        apply_style(THEMES[name], style=used)
+        assert used.font_scale_main == 1.5
 
 
 def test_metrics_are_data() -> None:
@@ -167,7 +173,7 @@ def test_metrics_are_data() -> None:
 
 
 def test_orbital_metrics_give_orbitals_pixels_at_scale_one(sim: Sim) -> None:
-    """orbital's pixels (orbital/theme.py apply_style); Dear ImGui's default where it sets none."""
+    """orbital's pixels (orbital/theme.py apply_style); hello_imgui's theme where it sets none."""
     style = imgui.Style()
     apply_style(PPTMSTR, metrics=ORBITAL_METRICS, style=style)
     assert (style.window_rounding, style.child_rounding) == (0.0, 0.0)
@@ -179,9 +185,9 @@ def test_orbital_metrics_give_orbitals_pixels_at_scale_one(sim: Sim) -> None:
     assert v2(style.item_spacing) == (8.0, 5.0)
     assert v2(style.cell_padding) == (6.0, 3.0)
     assert (style.scrollbar_size, style.grab_min_size) == (12.0, 10.0)
-    # not set by orbital: Dear ImGui's own defaults
+    # not set by orbital: what hello_imgui's default theme (darcula_darker) leaves, measured
     stock = imgui.Style()
-    assert style.popup_rounding == stock.popup_rounding == 0.0
+    assert style.popup_rounding == 3.0 and stock.popup_rounding == 0.0  # hello_imgui's theme
     assert style.scrollbar_padding == stock.scrollbar_padding == 2.0
     assert style.popup_border_size == stock.popup_border_size == 1.0
     assert style.child_border_size == stock.child_border_size == 1.0
@@ -223,12 +229,71 @@ def test_scale_also_sets_the_font_scale(sim: Sim) -> None:
     style = imgui.Style()
     apply_style(PPTMSTR, scale=1.5, style=style)
     assert style.font_scale_main == 1.5
-    apply_style(PPTMSTR, style=style)  # back at 1: the font follows, nothing is left over
+    apply_style(PPTMSTR, scale_fonts=True, style=style)  # back at 1: the font follows
     assert style.font_scale_main == 1.0
     style.font_scale_main = 1.25  # an app that owns the field says so
     apply_style(PPTMSTR, scale=2.0, scale_fonts=False, style=style)
     assert style.font_scale_main == 1.25
     assert style.scrollbar_size == 32.0  # sizes still scale
+
+
+def test_orbital_unset_values_are_what_hello_imgui_default_theme_gives(sim: Sim) -> None:
+    """The fields orbital leaves unset, measured from hello_imgui's default tweaked theme."""
+    from imgui_bundle import hello_imgui
+
+    tweaked = hello_imgui.RunnerParams().imgui_window_params.tweaked_theme
+    hello_imgui.apply_tweaked_theme(tweaked)
+    themed = imgui.get_style()
+    px = {
+        "popup_rounding": ORBITAL_METRICS.popup_rounding,
+        "scrollbar_padding": ORBITAL_METRICS.scrollbar_padding,
+    }
+    for name, ems in px.items():
+        assert getattr(themed, name) == ems * 16, name
+    assert themed.popup_border_size == ORBITAL_METRICS.popup_border_size
+    assert themed.child_border_size == ORBITAL_METRICS.child_border_size
+
+
+def test_font_scale_main_is_left_to_the_host_by_default(sim: Sim) -> None:
+    style = imgui.Style()
+    style.font_scale_main = 1.5  # an app's "Font scale" slider
+    apply_style(PPTMSTR, style=style)
+    assert style.font_scale_main == 1.5  # as at 3b54529
+    apply_style(PPTMSTR, scale=1.25, style=style)  # default: scale != 1 scales the fonts
+    assert style.font_scale_main == 1.25
+    style.font_scale_main = 1.5
+    apply_style(PPTMSTR, scale_fonts=True, style=style)  # how an app goes back to 1
+    assert style.font_scale_main == 1.0
+    apply_style(PPTMSTR, scale=2.0, scale_fonts=False, style=style)
+    assert style.font_scale_main == 1.0  # False never writes it
+    style.font_scale_main = 1.5
+    apply_style(PPTMSTR, scale=2.0, scale_fonts=False, style=style)
+    assert style.font_scale_main == 1.5
+
+
+def test_style_metrics_keeps_its_0_1_0_positional_order() -> None:
+    import dataclasses
+    import re
+    import subprocess
+
+    old = subprocess.run(
+        ["git", "show", "3b54529:src/imfeel/theme.py"],
+        capture_output=True,
+        text=True,
+        cwd=Path(__file__).parent,
+    )
+    if old.returncode != 0:  # a source tree without the history (an sdist)
+        pytest.skip("3b54529 is not in this checkout")
+    body = old.stdout.split("class StyleMetrics:", 1)[1].split("METRICS =", 1)[0]
+    names_010 = re.findall(r"^    (\w+): ", body, re.M)
+    names = [f.name for f in dataclasses.fields(StyleMetrics)]
+    assert names[: len(names_010)] == names_010
+    assert set(names) - set(names_010) == {
+        "grab_rounding",
+        "tab_rounding",
+        "frame_border_size",
+        "popup_border_size",
+    }
 
 
 def test_the_fonts_scale_with_the_metrics_in_a_frame(sim: Sim) -> None:

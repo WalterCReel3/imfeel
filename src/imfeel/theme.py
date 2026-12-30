@@ -79,20 +79,22 @@ class StyleMetrics:
     frame_padding: tuple[float, float] = (0.5625, 0.375)  # (9, 6): a button is 28 px tall
     item_spacing: tuple[float, float] = (0.5, 0.375)  # (8, 6)
     cell_padding: tuple[float, float] = (0.375, 0.1875)  # (6, 3)
-    frame_rounding: float = 0.3125  # 5
-    grab_rounding: float = 0.3125  # 5
-    tab_rounding: float = 0.3125  # 5
+    frame_rounding: float = 0.3125  # 5 (also grab and tab rounding, unless set below)
     popup_rounding: float = 0.25  # 4
     scrollbar_rounding: float = 0.5  # 8
     scrollbar_size: float = 1.0  # 16
     scrollbar_padding: float = 0.1875  # 3
     grab_min_size: float = 0.625  # 10
     window_border_size: float = 1.0  # px, not ems: a hairline stays a hairline
-    frame_border_size: float = 0.0  # px; an `outlined` palette raises it to `outline_size`
-    popup_border_size: float = 0.0  # px; likewise
     child_border_size: float = 1.0  # px; `outlined` palettes: 2
     child_border_size_outlined: float = 2.0
     outline_size: float = 1.0  # px: frame and popup border on an `outlined` palette
+    # Added after 0.1.0, so after every 0.1.0 field: a positional `StyleMetrics(...)` written
+    # against 0.1.0 keeps its meaning.
+    grab_rounding: float = 0.3125  # 5
+    tab_rounding: float = 0.3125  # 5
+    frame_border_size: float = 0.0  # px; an `outlined` palette raises it to `outline_size`
+    popup_border_size: float = 0.0  # px; likewise
 
     def with_(self, **changes: object) -> StyleMetrics:
         """A copy with `changes` (field names as keywords); an unknown name is a `TypeError`."""
@@ -110,15 +112,15 @@ ORBITAL_METRICS = StyleMetrics(
     frame_rounding=0.125,  # frame_rounding 2.0
     grab_rounding=0.125,  # grab_rounding 2.0
     tab_rounding=0.0,  # tab_rounding 0.0
-    popup_rounding=0.0,  # not set by orbital: Dear ImGui's default, 0
+    popup_rounding=0.1875,  # not set by orbital: 3 px from hello_imgui's default theme
     scrollbar_rounding=0.0,  # scrollbar_rounding 0.0
     scrollbar_size=0.75,  # scrollbar_size 12.0
-    scrollbar_padding=0.125,  # not set by orbital: Dear ImGui's default, 2
+    scrollbar_padding=0.125,  # not set by orbital: the same, 2
     grab_min_size=0.625,  # grab_min_size 10.0
     window_border_size=1.0,  # window_border_size 1.0
     frame_border_size=1.0,  # frame_border_size 1.0
-    popup_border_size=1.0,  # not set by orbital: Dear ImGui's default, 1
-    child_border_size=1.0,  # not set by orbital: Dear ImGui's default, 1
+    popup_border_size=1.0,  # not set by orbital: the same, 1
+    child_border_size=1.0,  # not set by orbital: the same, 1
 )
 """
 orbital's metrics, in ems of imfeel's 16 px UI font (so exactly orbital's pixels at
@@ -127,9 +129,16 @@ sets window_rounding 0, child_rounding 0, frame_rounding 2, grab_rounding 2, tab
 scrollbar_rounding 0, window_border_size 1, frame_border_size 1, window_padding (8, 8),
 frame_padding (7, 4), item_spacing (8, 5), cell_padding (6, 3), scrollbar_size 12 and
 grab_min_size 10. What it leaves unset (popup_rounding, scrollbar_padding, popup_border_size,
-child_border_size) is Dear ImGui's own default, taken here so that an app on these metrics looks
-as orbital does. orbital's are pixels with no font behind them; here they are ems of imfeel's
-16 px font, so they are orbital's only while that is the UI font (or scaled with it).
+child_border_size) it gets from hello_imgui, which orbital runs under with its default
+`RunnerParams` (`orbital/app.py` never sets `imgui_window_params.tweaked_theme`, so the theme is
+`ImGuiTheme_.darcula_darker`). Measured headless on imgui-bundle 1.92.900
+(`hello_imgui.apply_tweaked_theme(RunnerParams().imgui_window_params.tweaked_theme)` on a fresh
+context): popup_rounding 3, scrollbar_padding 2, popup_border_size 1, child_border_size 1. The
+last three are also Dear ImGui's own defaults; popup_rounding is not (stock 0). Not measured:
+orbital itself running (that hello_imgui applies the theme before orbital's `post_init` styles
+over it is read, not run). orbital's are pixels with no font behind them; here they are ems of
+imfeel's 16 px base font (`BASE_FONT_PX`), so they are orbital's pixels exactly at
+`scale=1.0`, whatever font the app's text uses.
 """
 
 METRIC_SETS: Mapping[str, StyleMetrics] = MappingProxyType(
@@ -223,7 +232,7 @@ def apply_style(
     *,
     metrics: StyleMetrics = METRICS,
     scale: float = 1.0,
-    scale_fonts: bool = True,
+    scale_fonts: bool | None = None,
     style: imgui.Style | None = None,
 ) -> None:
     """
@@ -238,16 +247,22 @@ def apply_style(
     none, and tell a field from its pane by `dock_well` and a button by its tint.
 
     `scale` multiplies every em value (1.0 is pptmstr's pixels at a 16 px font) **and the
-    fonts**: with `scale_fonts` (the default) it also sets `style.font_scale_main` to
-    `scale`, so Dear ImGui's own text (labels, `fonts.em`, `small_button`'s 0.875 em text,
-    anything pushed with `push_font(None, size)`) grows with the padding it sits in. It
+    fonts**, by `scale_fonts`: `None` (the default) sets `style.font_scale_main` to `scale`
+    only when `scale != 1.0`, so `apply_style(palette)` leaves a `font_scale_main` the host set
+    (a "Font scale" slider, say) alone, as 0.1.0 did; `True` always sets it (how an app goes
+    from 2.0 back to 1.0); `False` never does. When it is set,
+    Dear ImGui's own text (labels, `fonts.em`, `small_button`'s 0.875 em text, anything pushed
+    with `push_font(None, size)`) grows with the padding it sits in. It
     **leaves typeset text alone**: an imscribe view sets its text at the sizes of the
     `Theme` it is given, in Dear ImGui's units, and does not follow `font_scale_main`
     (imscribe `theme` module docstring, "Which size a theme expects"); a host scales it by
     building `imscribe_theme(RenderingConfig(scale=scale))` again. `scale_fonts=False`
-    scales sizes only and leaves `font_scale_main` as the host set it, which is what to pass
-    when the app owns that field. `scale` is **not** the DPI factor: hello_imgui applies
-    that to fonts itself (`style.font_scale_dpi`), and the two multiply.
+    scales sizes only. `scale` is **not** the DPI factor. hello_imgui applies that to fonts
+    through `style.font_scale_dpi`, which multiplies with `font_scale_main`; it also calls
+    `ScaleAllSizes(dpi)` on the style, and `apply_style` then overwrites those sizes with its
+    own unscaled pixels, so on a HiDPI display the sizes lose that factor while the fonts keep
+    it. Passing the DPI factor in `scale` keeps them in step (a limitation from 0.1.0, not
+    fixed here).
 
     Does not touch `io.config_flags`, so keyboard navigation stays as the host
     chose it (off by default; pptmstr keeps it off on purpose).
@@ -279,7 +294,7 @@ def apply_style(
     target.scrollbar_size = _px(m.scrollbar_size, scale)
     target.scrollbar_padding = _px(m.scrollbar_padding, scale)
     target.grab_min_size = _px(m.grab_min_size, scale)
-    if scale_fonts:
+    if scale_fonts or (scale_fonts is None and scale != 1.0):
         target.font_scale_main = scale
 
     for slot, colour in style_colours(palette):

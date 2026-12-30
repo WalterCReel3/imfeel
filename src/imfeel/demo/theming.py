@@ -187,18 +187,23 @@ def theme_page(d: Demo) -> None:
         app.scale = SCALES[picked]
         app.dirty = True
     d.note(
-        "scale multiplies every em value and, with scale_fonts (the default), sets "
+        "scale multiplies every em value and, with scale_fonts (this demo passes True; the "
+        "default None writes it only when scale is not 1, so a host's own font_scale_main "
+        "survives apply_style(palette); False never writes it), sets "
         "style.font_scale_main to it: Dear ImGui's own text, em() and small_button grow with the "
         "padding they sit in. Typeset text (imscribe views, imtypeset) does not follow "
         "font_scale_main: it takes the sizes of the Theme it is given, so a host scales it with "
         "imscribe_theme(RenderingConfig(scale=...)); the imscribe pages here stay at their own "
-        "size. hello_imgui's DPI factor is separate (font_scale_dpi) and multiplies."
+        "size. hello_imgui's DPI factor is separate (font_scale_dpi, it multiplies the fonts), and "
+        "its ScaleAllSizes(dpi) on the style is overwritten by apply_style's unscaled pixels."
     )
     d.convention(
         f"METRIC_SETS ({', '.join(names_m)}) are the shipped metrics. ORBITAL_METRICS is "
         "orbital's own, read from orbital/theme.py apply_style: 7 x 4 frame padding, 8 x 5 item "
         "spacing, 12 px scrollbar, 2 px frame and grab rounding, no tab or scrollbar rounding, "
-        "a 1 px frame border; what orbital leaves unset is Dear ImGui's default."
+        "a 1 px frame border; what orbital leaves unset it gets from hello_imgui's default theme "
+        "(popup rounding 3 px; the rest equal Dear ImGui's defaults), measured headless, not "
+        "from orbital running."
     )
     m = METRIC_SETS[app.metrics_name]
     style = imgui.get_style()
