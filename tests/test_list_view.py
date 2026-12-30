@@ -1267,3 +1267,103 @@ def test_an_in_place_swap_of_the_selected_row_is_followed(ui: Sim) -> None:
     ids[2], ids[3] = ids[3], ids[2]
     ui.frame(rig)
     assert rig.selection.ids() == ["r3"] and rig.picked == [2]
+
+
+# -- the second review's fixes (r3-fix2-list) --------------------------------------------------
+
+
+def drop_first(rig: Rig) -> None:
+    ids = list(rig.kw["ids"])
+    del ids[0]
+    set_ids(rig, ids)
+
+
+def test_retain_below_after_a_delete_does_not_stop_the_selection_following_its_id(
+    ui: Sim,
+) -> None:
+    # The 0.1.0 idiom "the list got shorter": it is bookkeeping, not a statement of which rows
+    # are selected, so the ids still renumber (r5 stays r5, now at 4).
+    rig = with_ids()
+    start(ui, rig, row=5)
+    drop_first(rig)
+    rig.selection.retain_below(len(rig.kw["ids"]))
+    ui.frame(rig)
+    assert rig.selection.ids() == ["r5"] and rig.picked == [4]
+    assert rig.selection.anchor == 4 == rig.selection.cursor
+
+
+def test_retain_below_that_forgets_the_cursor_does_not_count_as_a_write_either(ui: Sim) -> None:
+    rig = with_ids(count=20, size=(300.0, 500.0))
+    start(ui, rig, row=3)
+    shift(ui, rig)
+    press(ui, rig, imgui.Key.end)  # rows 3..19, the anchor 3, the cursor 19
+    shift(ui, rig, down=False)
+    assert rig.selection.cursor == 19 and rig.selection.anchor == 3
+    drop_first(rig)
+    rig.selection.retain_below(19)  # forgets the cursor (and row 19)
+    ui.frame(rig)
+    assert rig.selection.ids() == [f"r{i}" for i in range(3, 19)]
+    assert rig.selection.anchor == 2 and rig.selection.cursor is None
+
+
+def test_a_write_that_changes_nothing_still_says_which_rows_the_app_means(ui: Sim) -> None:
+    # `set_only(5)` while 5 is the only row selected: a statement about the list as it is now,
+    # so after an insert above it is the row now at 5, not the row that moved there from 4.
+    rig = with_ids()
+    start(ui, rig, row=5)
+    set_ids(rig, ["x", *rig.kw["ids"]])
+    rig.selection.set_only(5)
+    ui.frame(rig)
+    assert rig.picked == [5] and rig.selection.ids() == ["r4"]
+
+
+def test_an_app_write_with_the_ids_unchanged_moves_the_range_source_in_id_mode(ui: Sim) -> None:
+    rig = with_ids(size=(300.0, 500.0))
+    start(ui, rig, row=3)
+    rig.selection.set_only(10)  # the ids do not change
+    ui.frames(2, rig)
+    shift(ui, rig)
+    click_where_drawn(ui, rig, 12)
+    assert rig.picked == [10, 11, 12]  # from the app's anchor, not from the click at 3
+
+
+def test_in_index_mode_an_app_write_still_does_not_move_dear_imguis_range_source(
+    ui: Sim,
+) -> None:
+    # As at 3b54529 and 0.1.0: only the mouse and the keys move Dear ImGui's range source.
+    rig = Rig(count=50, size=(300.0, 500.0))
+    start(ui, rig, row=3)
+    rig.selection.set_only(10)
+    ui.frames(2, rig)
+    shift(ui, rig)
+    click_where_drawn(ui, rig, 12)
+    assert rig.picked == list(range(3, 13))
+
+
+def test_a_range_source_past_the_end_after_a_delete_keeps_the_renumbered_anchor(ui: Sim) -> None:
+    rig = with_ids()
+    start(ui, rig, row=2)
+    press(ui, rig, imgui.Key.end)  # the cursor and the anchor on r49, the list focused
+    assert rig.selection.ids() == ["r49"]
+    drop_first(rig)  # r49 is row 48 and Dear ImGui's range source (49) is past the end
+    ui.frames(3, rig)
+    assert rig.selection.anchor == 48
+    shift(ui, rig)
+    click_where_drawn(ui, rig, 44)
+    assert rig.picked == [44, 45, 46, 47, 48]
+
+
+def test_in_index_mode_a_key_after_the_list_shrank_past_the_range_source_keeps_the_anchor(
+    ui: Sim,
+) -> None:
+    rig = Rig(count=50)
+    start(ui, rig, row=2)
+    press(ui, rig, imgui.Key.end)  # anchor 49
+    rig.count = 30  # Dear ImGui's range source (49) is now past the end
+    ui.frames(2, rig)
+    press(ui, rig, imgui.Key.up_arrow)
+    anchor = rig.selection.anchor
+    assert anchor is not None and anchor < 30
+    shift(ui, rig)
+    click_where_drawn(ui, rig, anchor - 2)
+    assert rig.picked == [anchor - 2, anchor - 1, anchor]

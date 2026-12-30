@@ -92,18 +92,22 @@ class Selection:
     **Ids.** Rows are indices, so inserting or deleting a row above the selection would move
     it onto the wrong rows. Give `list_view` an `ids` sequence (one hashable per row) and the
     selection, the anchor and the cursor follow the *ids*: the list renumbers them each frame
-    the ids change, and forgets a row whose id is gone. The indices you read and write
-    (`indices()`, `select`, `set_only`, `in`) always mean the list **as `list_view` last drew
-    it**; `ids()` names the selected rows by id. With no `ids` nothing changes: indices.
+    the ids change, and forgets a row whose id is gone; `ids()` names the selected rows by id.
+    With no `ids` nothing changes: indices.
 
-    **Who wrote it.** A selection the *app* changed since the last `list_view` (any of `clear`,
-    `select`, `toggle`, `set_only`, `set_range`, `select_all`, `retain_below`, or assigning
-    `anchor` or `cursor`: from the app's code, from a `row` or `on_activate` callback, or
-    between frames) is read against the list **as drawn now**, with no renumbering: after
-    `del rows[i]` you can say `selection.set_only(i)` and it means the row that took its
-    place, and after `rows.append(x)`, `selection.set_only(len(rows) - 1)` means the new row.
+    **One rule for indices.** An index you *read* (`indices()`, `in`, `anchor`, `cursor`) means
+    the list as `list_view` last drew it. An index you *write* (`select`, `set_only`, `toggle`,
+    `set_range`, `select_all`, `clear`, or assigning `anchor` or `cursor`) means the list as it
+    is **now**, after your own inserts and deletes: after `del rows[i]`, `selection.set_only(i)`
+    is the row that took its place, and after `rows.append(x)`, `selection.set_only(len(rows) - 1)`
+    is the new row. So a selection the app wrote since the last `list_view` (from its code, from
+    a `row` or `on_activate` callback, or between frames; even a write that changes nothing) is
+    not renumbered at the next draw, and its anchor is where the next Shift+click ranges from.
     A selection the app did not touch (the mouse and the keys changed it) is renumbered by id.
     Mixing the two in one frame is the app's: its write wins, and the rest is not renumbered.
+    `retain_below` is bookkeeping ("the list got shorter"), not a write: with `ids` the rows
+    that stay are still renumbered by id. Without `ids` there is nothing to renumber, and Dear
+    ImGui's own range source follows only the mouse and the keys, not the app's writes.
 
     `apply_requests` is the standard adapter for Dear ImGui's multi-select: the requests
     `begin_multi_select` and `end_multi_select` return are "clear / select all" and "select
@@ -220,14 +224,17 @@ class Selection:
         self._items = set(range(count))
 
     def retain_below(self, count: int) -> bool:
-        """Forget rows at or past `count` (the list got shorter). True if any went."""
-        self._wrote()
+        """
+        Forget rows at or past `count` (the list got shorter). True if any went. This is
+        bookkeeping, not a statement of which rows are selected, so it is not "the app's write"
+        (see `Selection`): with `ids`, the rows that stay are still renumbered by id.
+        """
         before = len(self._items)
         self._items = {i for i in self._items if i < count}
-        for name in ("anchor", "cursor"):
-            value = getattr(self, name)
-            if value is not None and value >= count:
-                setattr(self, name, None)
+        if self._anchor is not None and self._anchor >= count:
+            self._anchor = None
+        if self._cursor is not None and self._cursor >= count:
+            self._cursor = None
         return len(self._items) != before
 
     def _follow(self, ids: Sequence[Hashable]) -> tuple[bool, bool]:
@@ -241,6 +248,8 @@ class Selection:
         not a rebuild; a list changed in place is still seen, because the snapshot is a copy.
         """
         written, self._written = self._written, False
+        if written:
+            self._resync = True  # the app's indices are for this list; Dear ImGui's are not
         old = self._ids
         new: Sequence[Hashable]
         if isinstance(ids, tuple):
@@ -262,7 +271,6 @@ class Selection:
         if old is None:
             return False, False
         if written:
-            self._resync = True  # the app's indices are for this list; Dear ImGui's are not
             return False, False
         known = len(old)
 
@@ -512,13 +520,17 @@ def list_view(
             flags |= int(imgui.MultiSelectFlags_.single_select.value)
         ms_io = imgui.begin_multi_select(flags, len(selection), count)
         changed = selection.apply_requests(ms_io) or changed
-        snapshot = range_src = int(ms_io.range_src_item)
+        range_src = int(ms_io.range_src_item)
         if sync_anchor:
             # The keys (or an insert or delete above) moved the anchor; Dear ImGui's own range
             # source (where a Shift+click starts from) only follows the mouse, so tell it where
-            # the anchor is now: a row, or no row when the anchor's row is gone.
+            # the anchor is now: a row, or no row when the anchor's row is gone. Its own begin-of-
+            # frame copy is set too (`ms_io`): `end_multi_select` wipes the storage when that copy
+            # names a row that was not submitted (the old source, clipped away or past the end);
+            # now it names the anchor, which the clipper always submits.
             range_src = _NO_ITEM if selection.anchor is None else selection.anchor
             imgui.get_current_context().current_multi_select.storage.range_src_item = range_src
+            ms_io.range_src_item = range_src
             selection._resync = False
 
         imgui.push_style_var(imgui.StyleVar_.item_spacing, imgui.ImVec2(style.item_spacing.x, 0.0))
@@ -529,10 +541,6 @@ def list_view(
         clipper.begin(count, height)
         if range_src != _NO_ITEM:
             clipper.include_item_by_index(range_src)  # never clip the anchor
-        if sync_anchor and snapshot != range_src and 0 <= snapshot < count:
-            # Dear ImGui wipes a range source written under it when the row it began the frame
-            # with is not submitted (it takes that for the row being gone): submit that row too.
-            clipper.include_item_by_index(snapshot)
         while clipper.step():
             for n in range(clipper.display_start, clipper.display_end):
                 selected = n in selection
