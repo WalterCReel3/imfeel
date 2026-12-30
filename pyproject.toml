@@ -26,7 +26,14 @@ authors = [{ name = "Walter Reel" }]
 dependencies = [
     # The pin pptmstr and imscribe share: one imgui_bundle in one process.
     "imgui-bundle==1.92.900",
-    "imscribe>=0.2.0",
+    # The oldest imscribe whose metadata is sound, and the suite passed on it (run on 0.2.0,
+    # 0.3.0 and 0.4.0 in round 3). 0.2.0 also passes the suite, but only because the markdown-it-py
+    # installed beside it was new: its metadata admits `markdown-it-py>=3.0` while its math rule
+    # calls `ParserInline.add_terminator_char`, which markdown-it-py has only since 4.1.0, so a
+    # resolver may pair it with 3.x and break (imscribe's CHANGELOG 0.3.0, "Fixed"; 0.3.0
+    # declares `>=4.1`). Not 0.4.0: its additions (`TypesetView.handle_keys`, `copy_format`)
+    # are not used here, and a floor is not raised for a version nothing needs.
+    "imscribe>=0.3.0",
 ]
 
 [project.urls]
@@ -106,3 +113,9 @@ testpaths = ["tests"]
 # So the suite runs without an editable install (none is possible offline).
 pythonpath = ["src"]
 filterwarnings = ["error"]
+# pytest-asyncio is not a dependency of this suite (nothing here is async; CI installs only
+# `.[dev]`, which does not carry it), but the offline venv borrows pptmstr's site-packages,
+# which does. Its 1.x warns that `asyncio_default_fixture_loop_scope` is unset, and
+# `filterwarnings = error` turns that into an INTERNALERROR. `-p no:asyncio` blocks the
+# plugin by name: with it absent the flag is a no-op, so the suite is the same either way.
+addopts = "-p no:asyncio"
