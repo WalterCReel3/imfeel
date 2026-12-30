@@ -7,8 +7,12 @@ from imgui_bundle import imgui
 from .. import fonts, palette, theme, values, widgets
 from ..fonts import DEFAULT_RENDERING, Role, em
 from ..palette import COLOUR_ROLES, THEMES, Palette, contrast_ratio
+from ..theme import METRIC_SETS
 from .docs import RENDERING_SAMPLE
 from .state import Demo, hex_label
+
+SCALES = (1.0, 1.25, 1.5, 2.0)
+"""The `scale` the Theme page offers: discrete, so a drag never fights the frame it resizes."""
 
 
 def from_u32(packed: int) -> tuple[float, float, float, float]:
@@ -161,14 +165,47 @@ def theme_page(d: Demo) -> None:
 
     d.heading("ImGuiStyle metrics (ems)")
     d.convention(
-        "StyleMetrics (theme.METRICS): every size is an em of the UI font, converted at "
-        "apply_style's scale; at scale 1 and a "
-        "16 px font they are pptmstr's pixels. Borders are pixels: a hairline stays one. A "
+        "StyleMetrics: every size is an em of the UI font, converted at apply_style's scale; at "
+        "scale 1 and a 16 px font they are pptmstr's pixels (METRICS, the default). An app "
+        "supplies its own beside its palette: apply_style(palette, metrics=...), a frozen "
+        "StyleMetrics (with_ makes a changed copy). Borders are pixels: a hairline stays one. A "
         "high-contrast palette (outlined) keeps a 1 px outline on frames and popups and a 2 px "
-        "child border."
+        "child border; metrics may ask for a frame or popup border of their own."
     )
-    m = theme.METRICS
+    names_m = list(METRIC_SETS)
+    chosen = names_m.index(app.metrics_name) if app.metrics_name in names_m else 0
+    changed_m, chosen = values.combo(
+        "metrics", chosen, [f"{n} (METRIC_SETS[{n!r}])" for n in names_m]
+    )
+    if changed_m:
+        app.metrics_name = names_m[chosen]
+        app.dirty = True
+    changed_s, picked = values.combo(
+        "scale", SCALES.index(app.scale) if app.scale in SCALES else 0, [f"{x:g}" for x in SCALES]
+    )
+    if changed_s:
+        app.scale = SCALES[picked]
+        app.dirty = True
+    d.note(
+        "scale multiplies every em value and, with scale_fonts (the default), sets "
+        "style.font_scale_main to it: Dear ImGui's own text, em() and small_button grow with the "
+        "padding they sit in. Typeset text (imscribe views, imtypeset) does not follow "
+        "font_scale_main: it takes the sizes of the Theme it is given, so a host scales it with "
+        "imscribe_theme(RenderingConfig(scale=...)); the imscribe pages here stay at their own "
+        "size. hello_imgui's DPI factor is separate (font_scale_dpi) and multiplies."
+    )
+    d.convention(
+        f"METRIC_SETS ({', '.join(names_m)}) are the shipped metrics. ORBITAL_METRICS is "
+        "orbital's own, read from orbital/theme.py apply_style: 7 x 4 frame padding, 8 x 5 item "
+        "spacing, 12 px scrollbar, 2 px frame and grab rounding, no tab or scrollbar rounding, "
+        "a 1 px frame border; what orbital leaves unset is Dear ImGui's default."
+    )
+    m = METRIC_SETS[app.metrics_name]
     style = imgui.get_style()
+    d.line(
+        f"in force: metrics {app.metrics_name!r}, scale {app.scale:g}, "
+        f"style.font_scale_main {style.font_scale_main:g}, font {imgui.get_font_size():g} px"
+    )
 
     def pair(v: imgui.ImVec2) -> str:
         return f"({v.x:g}, {v.y:g})"
@@ -179,6 +216,8 @@ def theme_page(d: Demo) -> None:
         ("item_spacing", m.item_spacing, pair(style.item_spacing)),
         ("cell_padding", m.cell_padding, pair(style.cell_padding)),
         ("frame_rounding", m.frame_rounding, f"{style.frame_rounding:g}"),
+        ("grab_rounding", m.grab_rounding, f"{style.grab_rounding:g}"),
+        ("tab_rounding", m.tab_rounding, f"{style.tab_rounding:g}"),
         ("popup_rounding", m.popup_rounding, f"{style.popup_rounding:g}"),
         ("scrollbar_rounding", m.scrollbar_rounding, f"{style.scrollbar_rounding:g}"),
         ("scrollbar_size", m.scrollbar_size, f"{style.scrollbar_size:g}"),
@@ -188,15 +227,19 @@ def theme_page(d: Demo) -> None:
     for name, ems, applied in rows:
         d.line(f"{name} = {ems} em  ->  {applied} px in ImGuiStyle now")
     d.line(
-        f"borders: window {style.window_border_size:g} px, popup {style.popup_border_size:g}, "
-        f"frame {style.frame_border_size:g}, child {style.child_border_size:g}"
+        f"borders (px, not ems): window {style.window_border_size:g}, "
+        f"popup {style.popup_border_size:g}, frame {style.frame_border_size:g}, "
+        f"child {style.child_border_size:g}; metrics ask for window {m.window_border_size:g}, "
+        f"popup {m.popup_border_size:g}, frame {m.frame_border_size:g}, "
+        f"child {m.child_border_size:g} (outlined {m.child_border_size_outlined:g}), "
+        f"outline {m.outline_size:g}"
     )
     d.line(f"modal dim: rgba{theme.MODAL_DIM} (literal black: a dim must darken in every theme)")
     nav = imgui.get_io().config_flags & (
         imgui.ConfigFlags_.nav_enable_keyboard.value | imgui.ConfigFlags_.nav_enable_gamepad.value
     )
     d.line(f"keyboard navigation bits in io.config_flags: {nav} (apply_style never sets them)")
-    d.shows("theme", "METRICS", "StyleMetrics", "MODAL_DIM")
+    d.shows("theme", "METRICS", "METRIC_SETS", "ORBITAL_METRICS", "StyleMetrics", "MODAL_DIM")
 
     d.heading("ImGuiStyle colours (style_colours)")
     d.convention(

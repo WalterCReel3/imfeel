@@ -102,7 +102,9 @@ from .scroll import (
 )
 from .shortcuts import Scope, copy_shortcut, escape_closes, shortcut
 from .theme import (
+    METRIC_SETS,
     METRICS,
+    ORBITAL_METRICS,
     Contrast,
     StyleMetrics,
     apply_style,
@@ -204,6 +206,8 @@ __all__ = [
     "FRAME_FLOOR",
     "HOVERED_FLOOR",
     "METRICS",
+    "METRIC_SETS",
+    "ORBITAL_METRICS",
     "RGBA",
     "SELECTED_FLOOR",
     "TEXT_FLOOR",

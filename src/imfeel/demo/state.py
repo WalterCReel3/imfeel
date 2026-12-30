@@ -46,6 +46,10 @@ class AppState:
     palette: Palette = DEFAULT_PALETTE
     dirty: bool = True
     """`apply_style` is due: set by the theme switcher, cleared before the next frame."""
+    metrics_name: str = "pptmstr"
+    """Which `theme.METRIC_SETS` entry `apply_style` is given (the Theme page's chooser)."""
+    scale: float = 1.0
+    """The `scale` `apply_style` is given (the Theme page's chooser); 1.0 is pptmstr's pixels."""
     fonts: Fonts | None = None
     rendering: RenderingConfig = DEFAULT_RENDERING
     pages: dict[str, Any] = field(default_factory=dict)
