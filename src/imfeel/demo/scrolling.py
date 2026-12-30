@@ -161,8 +161,9 @@ def scroll_page(d: Demo) -> None:
     d.convention(
         "pixels a second = EDGE_BASE_SPEED + EDGE_GAIN x the distance past the edge, at most "
         "EDGE_MAX_SPEED, times the frame time (at most EDGE_MAX_FRAME_S): the same drag scrolls "
-        "the same at any frame rate. It is imscribe's own rule on its drag-edge branch, kept "
-        "identical so that where both scroll in one frame they ask for the same distance; the "
+        "the same at any frame rate. It is imscribe's own rule (imscribe.ui.autoscroll, from "
+        "imscribe 0.3.0), kept as imfeel's own copy, identical so that where both scroll in one "
+        "frame they ask for the same distance; the "
         "area leaves a scroll already asked for this frame alone."
     )
     dt = 1.0 / 60.0

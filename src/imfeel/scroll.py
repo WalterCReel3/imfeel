@@ -34,9 +34,12 @@ as a context manager with one answer to each:
   proportional to the distance past the edge, bounded, per second (`io.delta_time`).
 
 **It works with imscribe's views whether or not they scroll themselves.** imscribe
-0.2.0's typeset view never scrolls during a drag. The branch that adds it
-(`fix/drag-edge-autoscroll`) scrolls the window it is drawn in from inside the view,
-with `set_scroll_y`, by the rule `edge_scroll` here repeats. So this area asks Dear
+0.2.0's typeset view never scrolls during a drag. From imscribe 0.3.0 the view does
+(`imscribe.ui.autoscroll`, switched off by the view's `autoscroll=False`): it scrolls
+the window it is drawn in from inside the view, with `set_scroll_y`, by the rule
+`edge_scroll` here repeats. imfeel keeps its own identical copy of that rule so that it
+works on any imscribe its floor admits; whether to import imscribe's instead is a later
+choice. So this area asks Dear
 ImGui whether a scroll is **already pending** on its window when it comes to scroll
 (`window.ScrollTarget`): if the view (or ImGui's own multi-select box-select) has asked,
 the area leaves it alone, and nothing scrolls twice. `drag_scroll=False` turns the
@@ -119,8 +122,9 @@ def edge_scroll(
     the same on a 30 Hz and a 240 Hz display, and a mouse held still past the edge scrolls
     every frame.
 
-    This is imscribe's `imscribe.ui.autoscroll.edge_scroll` (branch `fix/drag-edge-autoscroll`),
-    kept identical on purpose: where both scroll a window in the same frame they ask for the
+    This is imscribe's `imscribe.ui.autoscroll.edge_scroll` (shipped in imscribe 0.3.0),
+    kept identical on purpose (a copy, so that imfeel does not need imscribe 0.3.0): where
+    both scroll a window in the same frame they ask for the
     same distance, and `scroll_area` yields to a scroll already asked for.
     """
     if not (math.isfinite(mouse) and math.isfinite(delta_time)) or delta_time <= 0.0:
