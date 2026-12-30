@@ -1271,7 +1271,7 @@ imscribe):
 
 ## 12. Round three: additions
 
-Added by task `r3-docs2` from the code at the tip of `feat/round-3` and the board results of `r3-list`, `r3-popup-wheel`, `r3-metrics`, `r3-list-popup` and `r3-imscribe04`. Every default below is shown, labelled, in the demo (`python -m imfeel.demo`: the List, Scroll area and Theme windows) *except the popup rule (12.2), which has no labelled demo line: see the note there*. **Nothing here was looked at on a real display**; the tests drive simulated input.
+Added by task `r3-docs2` from the code at the tip of `feat/round-3` and the board results of `r3-list`, `r3-popup-wheel`, `r3-metrics`, `r3-list-popup` and `r3-imscribe04`. Every default below is shown, labelled, in the demo (`python -m imfeel.demo`: the List, Scroll area and Theme windows). **Nothing here was looked at on a real display**; the tests drive simulated input.
 
 ### 12.1 `list_view` activation (imfeel's, no pptmstr source)
 
@@ -1295,7 +1295,7 @@ A popup open above a window (a combo's list, a context menu, a modal) owns that 
 | `list_view` row keys and Enter | none | round three (`listview` imports `scroll._popup_above`) |
 | a **tooltip** | **does not block**: it is not on the popup stack, so wheel and keys reach the area | tested |
 
-Not covered: Dear ImGui's own wheel beside a non-modal combo's list scrolls the window and closes the combo (follow-up (h), `docs/FOR-COORDINATOR.md`). *Demo: the rule is stated in the `scroll` and `list_view` docstrings and tested (`tests/test_scroll_popup.py`, `tests/test_list_popup.py`); the demo has no labelled line for it, which this task could not add (it may not edit the demo) and has reported to the lead.*
+Not covered: Dear ImGui's own wheel beside a non-modal combo's list scrolls the window and closes the combo (follow-up (h), `docs/FOR-COORDINATOR.md`). *Demo: a `Convention:` label states the rule on the Scroll page (`scroll_page`) and on the List page (`list_page`), both in `src/imfeel/demo/scrolling.py`; it is also stated in the `scroll` and `list_view` docstrings and tested (`tests/test_scroll_popup.py`, `tests/test_list_popup.py`). The demo has no live popup demonstration, only the label.*
 
 ### 12.3 Metrics sets (`StyleMetrics`, `METRIC_SETS`)
 
