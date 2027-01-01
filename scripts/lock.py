@@ -9,9 +9,6 @@ ea12b8cdfd1ac3b40d9edacf3b8f1c3bdb671ca4, and adapted for imfeel. What changed:
     here as constants; pptmstr's scripts/probe.py is not vendored, so `covers` asks the
     platform directly and the macOS target, its deployment-target setting and the
     imtypeset/imscribe "unit" are gone (UNIT is imgui-bundle, the one exact pin);
-  - pyproject.toml carries no [tool.uv] (it is not changed for this), so `lock` writes
-    the same `environments` / `required-environments` to .lock-work/uv.toml and passes
-    it to uv with --config-file;
   - `lock` requires the uv named by UV_VERSION, so two operators produce the same file;
   - the install side is the Makefile's `make bootstrap` (there is no bootstrap.sh here).
 The subcommands and the checks are pptmstr's.
@@ -36,8 +33,8 @@ a constraint can only narrow, so the runtime lock is then exactly the versions
 that were tested and cannot be a second, independent resolve.
 
 The resolve is universal (one file for every supported target, with markers
-where the versions fork) and limited to the targets by `environments` in the
-uv.toml written for it. `make lock` without --upgrade keeps every version the current
+where the versions fork) and limited to the targets by `[tool.uv]` in
+pyproject.toml. `make lock` without --upgrade keeps every version the current
 lock holds that still satisfies pyproject.toml, as uv does with an existing
 output file; UPGRADE=1 takes the newest.
 
@@ -95,34 +92,9 @@ PYTHON_LOW, PYTHON_HIGH = (3, 11), (3, 14)
 TARGET_PYTHONS = tuple(f"3.{minor}" for minor in range(PYTHON_LOW[1], PYTHON_HIGH[1] + 1))
 COVERAGE = f"CPython {TARGET_PYTHONS[0]} to {TARGET_PYTHONS[-1]} on Linux x86_64"
 
-# [tool.uv] as uv.toml, for `uv pip compile --universal --config-file`: `environments`
-# limits the resolve to the targets, and `required-environments` fails it where a
-# package has no wheel for one. (pptmstr keeps these in pyproject.toml; imfeel's is
-# not changed for the lock.)
-UV_CONFIG = "uv.toml"
-
-
-def uv_config() -> str:
-    """
-    The uv.toml `lock` resolves with: the targets as markers.
-    """
-    within = (
-        "platform_python_implementation == 'CPython' "
-        f"and python_version >= '{TARGET_PYTHONS[0]}' "
-        f"and python_version < '3.{PYTHON_HIGH[1] + 1}'"
-    )
-    platforms = [
-        f"sys_platform == '{p['sys_platform']}' and platform_machine == '{p['platform_machine']}'"
-        for p in TARGET_PLATFORMS
-    ]
-    environments = "".join(f'    "{p} and {within}",\n' for p in platforms)
-    required = "".join(f'    "{p}",\n' for p in platforms)
-    return (
-        "# Written by scripts/lock.py for `uv pip compile --universal`; not a tracked file.\n"
-        f"environments = [\n{environments}]\n"
-        f"required-environments = [\n{required}]\n"
-    )
-
+# pyproject.toml's [tool.uv].environments says the same in markers, and required-environments
+# fails the resolve where a package has no wheel for the target; tests/test_lock.py holds
+# those, covers_refusal and target_environments to one another.
 
 DEFAULT_INDEX = "https://pypi.org/simple/"
 _HASH = re.compile(r"sha256:[0-9a-f]{64}")
@@ -489,14 +461,13 @@ def compile_command(
     extras: Sequence[str] = (),
     constraints: str | None = None,
     upgrade: bool = False,
-    config: str | None = None,
 ) -> list[str]:
     """
     One `uv pip compile` of the release lock.
 
-    --universal: one file for every target, restricted to them by `environments`
-    in the uv.toml given as --config-file, and held to a wheel for each by its
-    `required-environments`. --only-binary :all:,
+    --universal: one file for every target, restricted to them by
+    [tool.uv].environments, which `uv pip compile --universal` reads, and held to a
+    wheel for each by [tool.uv].required-environments. --only-binary :all:,
     because the install claims nothing is compiled: a package with no wheel fails
     the resolve here, by name, instead of building at install. No index URL is
     written (uv's default), so the lock does not carry a machine's index setting.
@@ -509,8 +480,6 @@ def compile_command(
         command += ["--constraints", constraints]
     if upgrade:
         command.append("--upgrade")
-    if config is not None:
-        command += ["--config-file", config]
     command += ["--output-file", output]
     return command
 
@@ -567,7 +536,6 @@ def _lock(root: Path, uv: str, upgrade: bool, environ: Mapping[str, str]) -> int
         for name, out in ((DEV_LOCK, dev_out), (RUNTIME_LOCK, runtime_out)):
             if (root / name).is_file():
                 shutil.copy2(root / name, out)
-        (work / UV_CONFIG).write_text(uv_config(), encoding="utf-8")
         env = dict(environ)
         dev_command = compile_command(
             found,
@@ -575,7 +543,6 @@ def _lock(root: Path, uv: str, upgrade: bool, environ: Mapping[str, str]) -> int
             sources=["pyproject.toml", f"{WORK_DIR}/{BUILD_INPUT}"],
             extras=["dev"],
             upgrade=upgrade,
-            config=f"{WORK_DIR}/{UV_CONFIG}",
         )
         if subprocess.run(dev_command, cwd=root, env=env).returncode != 0 or not dev_out.is_file():
             raise Refusal(f"uv could not resolve {DEV_LOCK}; what it said is above")
@@ -589,7 +556,6 @@ def _lock(root: Path, uv: str, upgrade: bool, environ: Mapping[str, str]) -> int
             sources=["pyproject.toml"],
             constraints=f"{WORK_DIR}/constraints.txt",
             upgrade=upgrade,
-            config=f"{WORK_DIR}/{UV_CONFIG}",
         )
         done = subprocess.run(runtime_command, cwd=root, env=env)
         if done.returncode != 0 or not runtime_out.is_file():

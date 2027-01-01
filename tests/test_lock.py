@@ -326,7 +326,7 @@ def _env(system: str, machine: str, python: tuple[int, int]) -> dict[str, str]:
     }
 
 
-UV_CONFIG = tomllib.loads(lock.uv_config())
+UV_CONFIG = PYPROJECT["tool"]["uv"]
 
 
 @pytest.mark.parametrize("system, machine, python", GRID)
@@ -447,19 +447,14 @@ def test_subset_gives_the_locks_own_lines_with_their_hashes(tmp_path: Path) -> N
 # --- make lock, with a uv stand-in -------------------------------------------------
 
 # Writes what uv would to the --output-file it is given, from the requirements
-# it would have resolved, and records how it was called (and the uv.toml it was given, which
-# is gone when the command returns). Python, so it can build the same stand-in lock this
-# module builds.
+# it would have resolved, and records how it was called. Python, so it can build the same
+# stand-in lock this module builds.
 UV_STAND_IN = """#!{python}
 import json, os, sys
 sys.path.insert(0, {tests!r})
 args = sys.argv[1:]
-config = None
-if "--config-file" in args:
-    with open(args[args.index("--config-file") + 1]) as f:
-        config = f.read()
 with open(os.environ["STANDIN_LOG"], "a") as log:
-    log.write(json.dumps({{"args": args, "config": config}}) + "\\n")
+    log.write(json.dumps({{"args": args}}) + "\\n")
 if args == ["--version"]:
     print(os.environ.get("STANDIN_VERSION", "uv " + {version!r} + " (stand-in)"))
     raise SystemExit(0)
@@ -550,9 +545,7 @@ def test_make_lock_resolves_dev_first_and_the_runtime_within_it(tmp_path: Path, 
         assert args[args.index("--only-binary") + 1] == ":all:"
         assert args[args.index("--custom-compile-command") + 1] == "make lock"
         assert "--upgrade" not in args
-        # pyproject.toml has no [tool.uv], so the targets reach uv as a config file.
-        assert args[args.index("--config-file") + 1] == ".lock-work/uv.toml"
-        assert call["config"] == lock.uv_config()
+        assert "--config-file" not in args  # uv reads [tool.uv] from pyproject.toml itself
     dev_args, runtime_args = dev_call["args"], runtime_call["args"]
     assert dev_args[dev_args.index("--extra") + 1] == "dev"
     assert ".lock-work/build-system.in" in dev_args and "--constraints" not in dev_args
