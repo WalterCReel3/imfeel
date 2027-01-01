@@ -87,6 +87,18 @@ include = [
 ]
 exclude = ["**/__pycache__", "**/*.pyc"]
 
+# Scopes the dev lock (`make lock`, scripts/lock.py) and nothing else: `uv pip compile
+# --universal` reads it, and pip, a PyPI install and the build do not, so the ranges above are
+# what users get. `environments` limits the resolve to what ci.yml runs (CPython 3.11 to 3.14 on
+# Linux x86_64); `required-environments` fails it where a package has no wheel for that target.
+[tool.uv]
+environments = [
+    "sys_platform == 'linux' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and python_version >= '3.11' and python_version < '3.15'",
+]
+required-environments = [
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+]
+
 [tool.black]
 line-length = 100
 target-version = ["py311"]
