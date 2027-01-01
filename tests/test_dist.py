@@ -13,7 +13,9 @@ Adapted from imscribe's `tests/test_dist.py`. Four things are held here:
   and its licence, and `imfeel.fonts` finds them when the wheel is unpacked somewhere else;
 - the shape of `.github/workflows/*.yml`, which was written without being run on GitHub: what a
   test can hold is that every action is named by a commit, that only the two publishing jobs have
-  `id-token: write`, that PyPI is reached by a pushed tag and nothing else.
+  `id-token: write`, that PyPI is reached by a pushed tag and nothing else, that ci.yml installs
+  from the lock and every check step runs whatever the others did (ci.yml and the weekly
+  newest.yml alike), and that newest.yml is never a check on a pull request.
 
 What is NOT tested here: the workflows' runs on GitHub, the upload, and `pip install` from an
 index (no network). `docs/RELEASING.md` says so.
@@ -625,7 +627,7 @@ def _jobs(text: str) -> dict[str, str]:
     return dict(zip(parts[1::2], parts[2::2], strict=True))
 
 
-@pytest.mark.parametrize("name", ["release.yml", "ci.yml"])
+@pytest.mark.parametrize("name", ["release.yml", "ci.yml", "newest.yml"])
 def test_every_action_is_named_by_a_commit(name: str) -> None:
     uses = re.findall(r"^\s*(?:-\s+)?uses:\s*(\S+)", _body(_workflow(name)), re.MULTILINE)
     assert uses
@@ -636,6 +638,15 @@ def test_every_action_is_named_by_a_commit(name: str) -> None:
     for number, line in enumerate(text):
         if re.match(r"^\s*(-\s+)?uses:", line) and "gh-action-pypi-publish" not in line:
             assert re.match(r"^\s*# v\d+\.\d+\.\d+$", text[number - 1]), line
+
+
+def test_newest_uses_the_same_commits_as_ci() -> None:
+    def commits(name: str) -> dict[str, str]:
+        pattern = r"^\s*(?:-\s+)?uses:\s*(\S+)@([0-9a-f]{40})"
+        return dict(re.findall(pattern, _body(_workflow(name)), re.M))
+
+    assert commits("newest.yml") == commits("ci.yml")
+    assert set(commits("newest.yml")) == {"actions/checkout", "actions/setup-python"}
 
 
 def test_release_publishes_to_pypi_for_a_pushed_tag_and_to_testpypi_for_a_run_by_hand() -> None:
@@ -685,7 +696,84 @@ def _apt_packages(job: str) -> list[str]:
     return sorted(re.findall(r"[a-z][\w.+-]+", block.group(1).replace("\\", " ")))
 
 
-def test_ci_runs_make_check_and_installs_what_release_installs() -> None:
+# The condition every check step carries: it runs after another check was red, and not when the
+# venv was not made, was the wrong Python, or the run was cancelled.
+_ALWAYS = (
+    "if: ${{ !cancelled() && steps.venv.outcome == 'success' "
+    "&& steps.python.outcome == 'success' }}"
+)
+
+
+def _steps(job: str) -> list[str]:
+    """Each step's text, split at the six-space-indented `- name:` lines."""
+    return re.split(r"(?m)^(?=      - name: )", job)[1:]
+
+
+def _run_line(step: str) -> str | None:
+    found = re.search(r"(?m)^        run: (\S.*)$", step)
+    return found.group(1) if found else None
+
+
+_CHECKS = [".venv/bin/python -m pip check", "make lint", "make typecheck", "make test"]
+
+
+def _check_steps(job: str) -> dict[str, str]:
+    """The steps that are a check: their `run:` is one command, and the command is named here."""
+    named = [*_CHECKS, "make lock-check"]
+    return {run: step for step in _steps(job) if (run := _run_line(step)) in named}
+
+
+@pytest.mark.parametrize(("name", "lock"), [("ci.yml", True), ("newest.yml", False)])
+def test_every_check_is_its_own_step_and_runs_whatever_the_others_did(
+    name: str, lock: bool
+) -> None:
+    text = _workflow(name)
+    body = _body(text)
+    job = _jobs(text)["check"]
+    # `make check` would stop at the first red target: its targets are steps of their own.
+    assert "make check" not in body
+    # A red step makes the job red and nothing makes it green again.
+    assert "continue-on-error" not in body
+    want = [*_CHECKS, *(["make lock-check"] if lock else [])]
+    checks = _check_steps(job)
+    assert list(checks) == want
+    for run, step in checks.items():
+        assert _ALWAYS in step, run
+        assert step.count("run:") == 1 and "if:" in step and step.count("if:") == 1
+    # The two steps the condition names come before the checks, and nothing else follows them: a
+    # step that has no `if:` of its own is skipped once one has failed.
+    steps = _steps(job)
+    venv_at = [i for i, s in enumerate(steps) if "        id: venv\n" in s]
+    python_at = [i for i, s in enumerate(steps) if "        id: python\n" in s]
+    assert len(venv_at) == len(python_at) == 1 and venv_at[0] < python_at[0]
+    assert "if:" not in steps[venv_at[0]] and "if:" not in steps[python_at[0]]
+    assert [_run_line(s) for s in steps[python_at[0] + 1 :]] == want
+    # The venv is checked against the matrix.
+    python_step = steps[python_at[0]]
+    assert 'WANT: "${{ matrix.python }}"' in python_step and "sys.version_info" in python_step
+    assert ("make lock-check" in body) is lock
+
+
+def test_ci_installs_from_the_lock_and_newest_installs_without_it() -> None:
+    ci_jobs = _jobs(_workflow("ci.yml"))
+    venv = next(s for s in _steps(ci_jobs["check"]) if "        id: venv\n" in s)
+    assert "pip install --require-hashes -r requirements-dev.lock" in venv
+    # imfeel itself: editable, nothing else resolved, built by the hatchling the lock installed.
+    assert "pip install --no-deps --no-build-isolation -e ." in venv
+    assert "pip freeze" in venv
+    assert venv.index("requirements-dev.lock") < venv.index("--no-deps") < venv.index("pip freeze")
+    assert "cache: pip\n          cache-dependency-path: requirements-dev.lock" in ci_jobs["check"]
+    # The build job takes its tools from the lock with hashes, not from ranges.
+    assert "--require-hashes -r requirements-dev.lock" in ci_jobs["dist"]
+    assert "build>=" not in ci_jobs["dist"] and "twine>=" not in ci_jobs["dist"]
+
+    newest = _workflow("newest.yml")
+    venv = next(s for s in _steps(_jobs(newest)["check"]) if "        id: venv\n" in s)
+    assert "pip install -e '.[dev]'" in venv and "pip freeze" in venv
+    assert ".lock" not in _body(newest) and "--require-hashes" not in _body(newest)
+
+
+def test_ci_runs_its_checks_and_builds_the_dist_and_installs_what_release_installs() -> None:
     ci = _workflow("ci.yml")
     body = _body(ci)
     assert re.search(
@@ -696,9 +784,6 @@ def test_ci_runs_make_check_and_installs_what_release_installs() -> None:
     assert "id-token" not in body and "secrets." not in body
     jobs = _jobs(ci)
     assert list(jobs) == ["check", "dist"]
-    assert "run: make check" in jobs["check"]
-    # imscribe and imtypeset come from the index through pyproject's dependencies.
-    assert "pip install -e '.[dev]'" in jobs["check"]
     assert (
         'python:\n          - "3.11"\n          - "3.12"\n          - "3.13"\n          - "3.14"'
         in jobs["check"]
@@ -708,3 +793,35 @@ def test_ci_runs_make_check_and_installs_what_release_installs() -> None:
     libraries = [p for p in _apt_packages(jobs["check"]) if p.startswith("lib")]
     assert libraries == [p for p in _apt_packages(release_build) if p.startswith("lib")]
     assert "scripts/make_dist.py" in jobs["dist"] and "twine check --strict" in jobs["dist"]
+
+
+def test_newest_is_a_weekly_run_that_is_never_a_check_on_a_pull_request() -> None:
+    newest = _workflow("newest.yml")
+    body = _body(newest)
+    # Its triggers are exactly a weekly schedule and a run by hand.
+    assert re.search(
+        r'^on:\n  workflow_dispatch:\n  schedule:\n    - cron: "\d+ \d+ \* \* \d"\n\npermissions:',
+        body,
+        re.M,
+    )
+    on = body.split("\npermissions:\n", 1)[0]
+    for trigger in ("push", "pull_request", "pull_request_target", "workflow_run"):
+        assert trigger not in on
+    assert re.search(r"^permissions:\n  contents: read\n", body, re.MULTILINE)
+    assert "id-token" not in body and "secrets." not in body
+    jobs = _jobs(newest)
+    assert list(jobs) == ["check"]
+    ci_check = _jobs(_workflow("ci.yml"))["check"]
+
+    def matrix(job: str) -> str:
+        found = re.search(r"    strategy:\n(?:      .*\n)+", job)
+        assert found is not None
+        return found.group(0)
+
+    # The same matrix, and the same system libraries, as ci.yml and release.yml.
+    assert matrix(jobs["check"]) == matrix(ci_check)
+    assert "fail-fast: false" in jobs["check"]
+    release_build = _jobs(_workflow("release.yml"))["build"]
+    libraries = [p for p in _apt_packages(jobs["check"]) if p.startswith("lib")]
+    assert libraries == [p for p in _apt_packages(release_build) if p.startswith("lib")]
+    assert libraries == [p for p in _apt_packages(ci_check) if p.startswith("lib")]
