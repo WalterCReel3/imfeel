@@ -669,6 +669,9 @@ exit 0
 """
 
 
+MAKE_INHERITED = ("MAKEFLAGS", "MAKEOVERRIDES", "MFLAGS", "MAKELEVEL")
+
+
 def _make(
     tmp_path: Path, *args: str, lock_file: bool = False, venv: bool = True, **env: str
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
@@ -698,7 +701,12 @@ def _make(
         capture_output=True,
         text=True,
         cwd=work,
-        env={**os.environ, "STANDIN_LOG": str(log), **env},
+        env={
+            # The outer make's flags (`make -k check` sets MAKEFLAGS=k) must not reach this one.
+            **{k: v for k, v in os.environ.items() if k not in MAKE_INHERITED},
+            "STANDIN_LOG": str(log),
+            **env,
+        },
         timeout=120,
     )
     return done, log.read_text(encoding="utf-8").splitlines()
