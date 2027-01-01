@@ -1,30 +1,65 @@
-# imfeel's gate, on GitHub's runners: `make check` (ruff, black --check, mypy --strict, pytest),
+# imfeel's gate, on GitHub's runners: ruff, black --check, mypy --strict and pytest (what
+# `make check` runs, as separate steps), `pip check`, whether the lock agrees with pyproject.toml,
 # and a build of the wheel and the sdist.
 # Modelled on imscribe's .github/workflows/ci.yml (read 2026-11-30), much smaller: imfeel has
 # no native library of its own and no sidecar.
 #
+# WHAT CHANGED (2027-01-01), AND WHY. The operator's decision (dq-ce7de7c06c1b, "All three, both
+# repos") came from imscribe's CI going red three times with no fault in the PR: a new pytest, a
+# new mypy and a new markdown-it-py, because only minimum versions were declared, CI installed the
+# newest of everything, and a session tested offline with whatever was on the machine. It also came
+# from `make check` stopping at the first red target, so a typecheck failure hid the test failures
+# behind it. For this file that is two changes:
+#
+#   1. CI installs from the lock. `requirements-dev.lock` (pyproject.toml's dependencies, its
+#      `dev` extra and the build backend, every file with its hash: `make lock` writes it, and
+#      `make lock-check` says when it has gone stale beside pyproject.toml) is installed with
+#      `pip install --require-hashes`, and imfeel itself is then installed editable with
+#      `--no-deps --no-build-isolation`, built by the hatchling the lock installed. CI runs the
+#      versions a developer's bootstrap installs. pyproject.toml keeps its ranges: a user's
+#      `pip install imfeel` is not pinned, and `newest.yml` is the weekly run that installs the
+#      newest versions those ranges allow.
+#   2. Every check is its own step and each carries `if: ${{ !cancelled() && ... }}`, so one red
+#      check no longer skips the rest: lint, typecheck, test, lock-check and `pip check` each run
+#      and report, and the job is red if any of them was. A step that follows a red step is
+#      skipped unless it says otherwise, so the condition is what makes the run name every failure.
+#      It names the venv steps' outcomes: a check does not run when there is no venv, or one of the
+#      wrong Python, to run against (those steps are red, and are the cause), and a cancelled run
+#      still stops. `make check` is no longer what CI runs (its targets are, one by one); it stays
+#      the local command. tests/test_dist.py holds every check step to the condition.
+#
 # HOW CI GETS imscribe AND imtypeset. Not from a checkout of either, and not from a sibling
-# directory: they are DEPENDENCIES. `pip install -e '.[dev]'` reads pyproject.toml, which says
-# `imscribe>=0.2.0` and `imgui-bundle==1.92.900`; pip takes imscribe from PyPI, and imscribe's
-# own metadata pulls imtypeset (`imtypeset==0.4.3.192900`, with a platform marker) and the rest.
-# That is the same thing a user's `pip install imfeel` does, so CI tests what is installed and
-# not a hand-assembled tree. The cost, the same as imscribe's: an index that does not hold those
-# versions stops every job at the install step, and nothing here works around it. imscribe's
-# notes say 0.2.0 is on PyPI (2026-10-14); that was NOT CHECKED here (no network).
+# directory: they are DEPENDENCIES, and the lock names the version of each that is installed (with
+# imtypeset's platform marker, as imscribe's metadata gives it). That is the same wheels a user's
+# `pip install imfeel` resolves to, at versions somebody has run, and not a hand-assembled tree.
+# The cost, the same as imscribe's: an index that does not hold those versions stops every job at
+# the install step, and nothing here works around it. imscribe's notes say 0.2.0 is on PyPI
+# (2026-10-14); that was NOT CHECKED here (no network).
 #
 # PYTHON. `check` runs once for each CPython imscribe's dependency has wheels for, 3.11 to 3.14
 # (fail-fast off: one red version does not hide the others). Only 3.11 has been run by a person
 # (on Linux); the other legs are the first run, and pyproject.toml's classifiers name 3.11 only
-# until they are green.
+# until they are green. The lock is one resolve for all four, with markers where versions fork.
 #
-# WRITTEN WITHOUT BEING RUN ON GITHUB (2026-11-30). The tests are headless (tests/harness.py has
-# no window and no backend), so no display is started; the system libraries are what importing
-# imgui-bundle's extension needs (the list release.yml also installs).
+# THE PIP CACHE is keyed on requirements-dev.lock, so it changes when the locked versions do and
+# not when pyproject.toml is edited.
+#
+# THE `dist` JOB installs the whole dev lock with hashes and not a subset of it: `pip install
+# --require-hashes` refuses a requirement whose own dependencies are not also listed with hashes,
+# and build, hatchling and twine have dependencies of their own, which `scripts/lock.py subset`
+# would have to be given by name and which would drift from the lock. The cost is that
+# imgui-bundle's wheel is downloaded for a job that does not import it.
+#
+# WRITTEN WITHOUT BEING RUN ON GITHUB (2026-11-30; the changes above, 2027-01-01, likewise). The
+# tests are headless (tests/harness.py has no window and no backend), so no display is started;
+# the system libraries are what importing imgui-bundle's extension needs (the list release.yml
+# also installs, and newest.yml). The YAML was parsed offline and tests/test_dist.py reads it;
+# nothing has run these steps. In particular the lock's hashes are those of the files `make lock`
+# saw, and whether every one of them installs on all four legs is the first run's answer.
 #
 # EVERY ACTION IS NAMED BY A COMMIT, as in release.yml (the same ones; imscribe's own ci.yml names
 # major versions, imfeel's holds itself to the stricter rule because the file is copied from a
 # release workflow that does).
-
 name: CI
 
 on:
@@ -50,7 +85,7 @@ env:
 
 jobs:
   check:
-    name: "make check, CPython ${{ matrix.python }}"
+    name: "checks, CPython ${{ matrix.python }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -74,7 +109,7 @@ jobs:
         with:
           python-version: "${{ matrix.python }}"
           cache: pip
-          cache-dependency-path: pyproject.toml
+          cache-dependency-path: requirements-dev.lock
 
       - name: "System libraries (what imgui-bundle's extension loads)"
         run: |
@@ -84,21 +119,42 @@ jobs:
             libgl1 libglx0 libglx-mesa0 libgl1-mesa-dri \
             libx11-6 libxext6 libxcb1 libxrandr2 libxinerama1 libxcursor1 libxi6 libxrender1
 
-      - name: "The venv, with imscribe and imtypeset from the index (what make check runs in)"
+      - name: "The venv, from requirements-dev.lock with hashes, then imfeel itself (what the checks run in)"
+        id: venv
         run: |
           python -m venv .venv
-          .venv/bin/python -m pip install -e '.[dev]'
-          .venv/bin/python -m pip check
-          .venv/bin/python -m pip list | grep -i -E '^(imfeel|imscribe|imtypeset|imgui-bundle) '
+          .venv/bin/python -m pip install --require-hashes -r requirements-dev.lock
+          .venv/bin/python -m pip install --no-deps --no-build-isolation -e .
+          .venv/bin/python -m pip freeze
 
       - name: "The venv is the matrix's Python"
+        id: python
         env:
           WANT: "${{ matrix.python }}"
         run: |
           .venv/bin/python -P -c 'import os, sys; got = "%d.%d" % sys.version_info[:2]; sys.exit(0 if got == os.environ["WANT"] else "venv is %s, matrix asked %s" % (got, os.environ["WANT"]))'
 
-      - name: "make check"
-        run: make check
+      # The checks: one step each, every one run whatever the others did (see the header), and
+      # none when there is no right venv to run it in. The job is red if any step was.
+      - name: "pip check"
+        if: ${{ !cancelled() && steps.venv.outcome == 'success' && steps.python.outcome == 'success' }}
+        run: .venv/bin/python -m pip check
+
+      - name: "make lint"
+        if: ${{ !cancelled() && steps.venv.outcome == 'success' && steps.python.outcome == 'success' }}
+        run: make lint
+
+      - name: "make typecheck"
+        if: ${{ !cancelled() && steps.venv.outcome == 'success' && steps.python.outcome == 'success' }}
+        run: make typecheck
+
+      - name: "make test"
+        if: ${{ !cancelled() && steps.venv.outcome == 'success' && steps.python.outcome == 'success' }}
+        run: make test
+
+      - name: "make lock-check (the lock agrees with pyproject.toml; offline)"
+        if: ${{ !cancelled() && steps.venv.outcome == 'success' && steps.python.outcome == 'success' }}
+        run: make lock-check
 
   dist:
     name: "make dist (the wheel and the sdist build and are what pyproject.toml says)"
@@ -116,9 +172,11 @@ jobs:
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-dev.lock
 
-      - name: "The tools that build and check"
-        run: python -m pip install "build>=1.2" "hatchling>=1.27" "twine>=6.0"
+      - name: "The tools that build and check, from requirements-dev.lock with hashes"
+        run: python -m pip install --require-hashes -r requirements-dev.lock
 
       - name: "Build HEAD twice and compare, then twine check"
         run: |

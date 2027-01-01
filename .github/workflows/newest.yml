@@ -1,0 +1,123 @@
+# The weekly heads-up: imfeel's checks on the NEWEST versions of everything pyproject.toml's ranges
+# allow, installed WITHOUT the lock.
+#
+# WHY. ci.yml installs from requirements-dev.lock, so a pull request is tested on versions somebody
+# has run, and a new release of pytest, mypy or a dependency cannot turn an unrelated PR red. The
+# price is that nobody hears about a new release until the lock is refreshed. imscribe's CI went
+# red three times in a month from exactly that (a new pytest, mypy and markdown-it-py); this run
+# moves the news to a Monday morning, and away from the next pull request. The operator's decision
+# was dq-ce7de7c06c1b, "All three, both repos".
+#
+# IT BLOCKS NO PULL REQUEST. It has a `schedule` and a `workflow_dispatch` trigger and no `push` or
+# `pull_request`, so it never runs for a PR and is never a check on one. It is NOT in branch
+# protection and must not be added to it. The run's red or green in the Actions tab is the whole
+# signal (GitHub also notifies the person who last changed the cron line, by their notification
+# settings; that was not checked here).
+# Scheduled workflows run only from the default branch, and GitHub stops them after 60 days
+# without repository activity: a run that never comes is also news.
+#
+# WHAT TO DO WHEN IT IS RED. A small pull request: `make lock UPGRADE=1` (it needs the network and
+# uv, so an operator runs it) refreshes requirements-dev.lock and requirements.lock to the newest
+# versions the ranges allow, then fix what that broke (a new mypy's findings, a changed pytest
+# behaviour), or, where a release is the fault, cap it in pyproject.toml's range with a comment
+# saying why. The PR's own CI run, on the new lock, is the proof. A red run whose cause is the index
+# or a runner, and not a version, needs no PR: run it again by hand (workflow_dispatch).
+#
+# THE SAME AS ci.yml, except what is named below: the matrix, the system libraries (tests/test_dist.py
+# holds the two lists equal), the actions by the same commits, the venv check, and the checks as
+# separate steps each run whatever the others did. `pip freeze` is printed so that a red run says
+# which versions it ran on. ci.yml's `dist` job is not repeated: the build does not depend on a
+# newer test tool.
+#
+# NOT HERE: `make lock-check`. It asks whether the lock agrees with pyproject.toml, and this run
+# does not install from the lock. It would be red or green for the lock's age and say nothing
+# about the newest versions, and the lock lags the newest versions by design.
+#
+# WRITTEN WITHOUT BEING RUN ON GITHUB (2027-01-01), from ci.yml's steps. tests/test_dist.py reads
+# this file; nothing has run it, and the schedule has not fired.
+
+name: Newest versions
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Mondays, 06:00 UTC.
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "newest-${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: true
+
+env:
+  LIBGL_ALWAYS_SOFTWARE: "1"
+  GALLIUM_DRIVER: llvmpipe
+  PYTEST_ADDOPTS: "-rs"
+
+jobs:
+  check:
+    name: "checks on the newest versions, CPython ${{ matrix.python }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python:
+          - "3.11"
+          - "3.12"
+          - "3.13"
+          - "3.14"
+    steps:
+      - name: "Check out imfeel"
+        # v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: "Python from the matrix"
+        # v7.0.0
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: "${{ matrix.python }}"
+
+      - name: "System libraries (what imgui-bundle's extension loads)"
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            make git \
+            libgl1 libglx0 libglx-mesa0 libgl1-mesa-dri \
+            libx11-6 libxext6 libxcb1 libxrandr2 libxinerama1 libxcursor1 libxi6 libxrender1
+
+      - name: "The venv, WITHOUT the lock: pyproject.toml's ranges at their newest (what the checks run in)"
+        id: venv
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -e '.[dev]'
+          .venv/bin/python -m pip freeze
+
+      - name: "The venv is the matrix's Python"
+        id: python
+        env:
+          WANT: "${{ matrix.python }}"
+        run: |
+          .venv/bin/python -P -c 'import os, sys; got = "%d.%d" % sys.version_info[:2]; sys.exit(0 if got == os.environ["WANT"] else "venv is %s, matrix asked %s" % (got, os.environ["WANT"]))'
+
+      # The checks, as in ci.yml: one step each, every one run whatever the others did, and none
+      # when there is no right venv to run it in. There is no `make lock-check` (see the header).
+      - name: "pip check"
+        if: ${{ !cancelled() && steps.venv.outcome == 'success' && steps.python.outcome == 'success' }}
+        run: .venv/bin/python -m pip check
+
+      - name: "make lint"
+        if: ${{ !cancelled() && steps.venv.outcome == 'success' && steps.python.outcome == 'success' }}
+        run: make lint
+
+      - name: "make typecheck"
+        if: ${{ !cancelled() && steps.venv.outcome == 'success' && steps.python.outcome == 'success' }}
+        run: make typecheck
+
+      - name: "make test"
+        if: ${{ !cancelled() && steps.venv.outcome == 'success' && steps.python.outcome == 'success' }}
+        run: make test

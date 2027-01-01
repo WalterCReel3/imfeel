@@ -5,11 +5,14 @@
 # only consumes imscribe and imtypeset as installed packages.
 
 .DEFAULT_GOAL := help
-.PHONY: help bootstrap test lint format format-file typecheck check demo shot shots display-checks dist clean
+.PHONY: help bootstrap lock lock-check test lint format format-file typecheck check demo shot shots display-checks dist clean
 
 VENV    ?= .venv
 PY      ?= $(VENV)/bin/python
-SRC     := src tests
+# The interpreter that makes the venv (`make bootstrap RUN=1 NET=1`); $(PY) is the venv's own.
+PYTHON  ?= python3
+# scripts/lock.py is checked like the package; the other scripts are not (they are not under lint today).
+SRC     := src tests scripts/lock.py
 SHOT    ?= build/demo.png
 ARGS    ?=
 
@@ -25,9 +28,11 @@ help:              ## this list
 	@echo
 	@echo "interpreter: $(PY)"
 
+UNLOCKED ?=
+
 # The offline recipe. This target does not run it for you: a venv is a
 # machine-specific object and the recipe reuses another project's site-packages.
-# Run the three commands by hand (or `make bootstrap RUN=1`).
+# Run the three commands by hand (or `make bootstrap RUN=1 SITE=<site-packages>`).
 #
 #   1. python3 -m venv .venv
 #   2. echo <a site-packages that has imgui-bundle 1.92.900, imscribe, imtypeset, pytest, ruff,
@@ -35,10 +40,29 @@ help:              ## this list
 #      (this tree used pptmstr's: ~/Source/pptmstr/.venv/lib/python3.11/site-packages)
 #   3. echo <this worktree>/src > .venv/lib/python3.11/site-packages/imfeel_src.pth
 #
-# With network, instead: `.venv/bin/pip install -e '.[dev]'`.
-bootstrap:         ## print the offline venv recipe (RUN=1 SITE=<site-packages> to do it)
-	@if [ -n "$(RUN)" ]; then \
-	  test -n "$(SITE)" || { echo "usage: make bootstrap RUN=1 SITE=/path/to/site-packages"; exit 2; }; \
+# With the network (`make bootstrap RUN=1 NET=1`): the same set CI installs. A venv from $(PYTHON),
+# `pip install --require-hashes --only-binary :all: -r requirements-dev.lock` (every file checked
+# against its hash), and imfeel editable with no dependencies and no build isolation, built by the
+# hatchling that lock installed. It stops first where the lock does not cover this interpreter
+# (`scripts/lock.py covers`). Without a lock, or with UNLOCKED=1, `pip install -e '.[dev]'`
+# installs pyproject.toml's ranges instead, the newest of everything they allow, as the weekly
+# newest-versions run does. An existing venv is kept: pip replaces what it holds.
+bootstrap:         ## print the venv recipes (RUN=1 SITE=<site-packages> offline; RUN=1 NET=1 from the lock)
+	@if [ -n "$(RUN)" ] && [ -n "$(NET)" ]; then \
+	  if [ -z "$(strip $(UNLOCKED))" ] && [ -e requirements-dev.lock ]; then \
+	    $(PYTHON) scripts/lock.py covers || exit 1; \
+	    test -x $(PY) || $(PYTHON) -m venv $(VENV) || exit 1; \
+	    echo "bootstrap: locked: installing exactly what requirements-dev.lock names, every file checked against its hash"; \
+	    $(PY) -m pip install --require-hashes --only-binary :all: -r requirements-dev.lock && \
+	    $(PY) -m pip install --no-deps --no-build-isolation -e . || exit 1; \
+	  else \
+	    echo "bootstrap: UNLOCKED: pyproject.toml's ranges, so every version is today's newest ($(if $(strip $(UNLOCKED)),UNLOCKED was asked for,there is no requirements-dev.lock: make lock writes it))"; \
+	    test -x $(PY) || $(PYTHON) -m venv $(VENV) || exit 1; \
+	    $(PY) -m pip install -e '.[dev]' || exit 1; \
+	  fi; \
+	  echo "venv ready: $(VENV)"; \
+	elif [ -n "$(RUN)" ]; then \
+	  test -n "$(SITE)" || { echo "usage: make bootstrap RUN=1 SITE=/path/to/site-packages (offline) or make bootstrap RUN=1 NET=1 (network)"; exit 2; }; \
 	  python3 -m venv $(VENV) && \
 	  sp=$$($(VENV)/bin/python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])') && \
 	  echo "$(SITE)" > "$$sp/deps.pth" && \
@@ -48,12 +72,29 @@ bootstrap:         ## print the offline venv recipe (RUN=1 SITE=<site-packages> 
 	  sed -n '/^# The offline recipe/,/^bootstrap:/p' $(firstword $(MAKEFILE_LIST)) | sed '$$d'; \
 	fi
 
+# The dependency lock: requirements-dev.lock and requirements.lock (scripts/lock.py says what
+# each is). `lock` is the one target here that needs the network and uv (the version lock.py
+# names, UV_VERSION; UV=/path/to/uv names one that is not on PATH); it refuses in a sentence
+# without either, and replaces both files or neither. It keeps every version the current lock
+# holds unless UPGRADE=1 asks for the newest that pyproject.toml's ranges allow.
+UV      ?= uv
+UPGRADE ?=
+lock:              ## resolve the lock with uv (network); UPGRADE=1 takes the newest
+	@test -x $(PY) || { echo "no $(PY): run 'make bootstrap' first (the lock is checked with packaging)"; exit 1; }
+	$(PY) scripts/lock.py lock --uv "$(UV)" $(if $(filter-out 0,$(strip $(UPGRADE))),--upgrade)
+
+lock-check:        ## offline: both lock files exist and agree with pyproject.toml
+	$(PY) scripts/lock.py check
+
 test:              ## pytest
 	$(PY) -m pytest -q
 
-lint:              ## ruff check + black --check
-	$(PY) -m ruff check $(SRC)
-	$(PY) -m black --check $(SRC)
+# Both run, and the target fails if either did: a ruff failure does not hide black's.
+lint:              ## ruff check + black --check (both always run)
+	@status=0; \
+	$(PY) -m ruff check $(SRC) || status=1; \
+	$(PY) -m black --check $(SRC) || status=1; \
+	exit $$status
 
 # Writes source files tree-wide: when several agents write at once, prefer format-file.
 format:            ## black, in place, across the whole tree
@@ -66,7 +107,9 @@ format-file:       ## black, in place, on FILE= only
 typecheck:         ## mypy over the package
 	$(PY) -m mypy src/imfeel
 
-check: lint typecheck test   ## everything the gate runs
+# Serial, and stops at the first failure as make does; `make -k check` goes on to the later
+# targets and reports every failure (CI runs each one as a step of its own).
+check: lint typecheck lock-check test   ## everything the gate runs
 
 demo:              ## run the demo app (ARGS= passes through)
 	$(PY) -m imfeel.demo $(ARGS)

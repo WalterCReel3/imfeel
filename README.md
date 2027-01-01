@@ -40,19 +40,21 @@ make display-checks                         # real-runner checks in scripts/disp
 
 ## Setup (offline)
 
-No editable install is possible without a network, so the venv reuses another project's site-packages. See `make bootstrap` for the recipe; in short, `python3 -m venv .venv`, then a `.pth` in it naming a site-packages that holds imgui-bundle 1.92.900, imscribe >= 0.3.0 (the floor in `pyproject.toml`; the venv here has 0.4.0), imtypeset, PyOpenGL and the dev tools, and a second `.pth` naming `./src`. With a network, `.venv/bin/pip install -e '.[dev]'` does it. `PYTHONPATH=src` (the Makefile exports it) and pytest's `pythonpath = ["src"]` make the `.pth` for `./src` optional.
+No editable install is possible without a network, so the venv reuses another project's site-packages. See `make bootstrap` for the recipe; in short, `python3 -m venv .venv`, then a `.pth` in it naming a site-packages that holds imgui-bundle 1.92.900, imscribe >= 0.3.0 (the floor in `pyproject.toml`; the venv here has 0.4.0), imtypeset, PyOpenGL and the dev tools, and a second `.pth` naming `./src`. With a network, `make bootstrap RUN=1 NET=1` installs what CI installs: the versions named in `requirements-dev.lock`, each file checked against its hash (`pip install --require-hashes`), then imfeel editable with no dependencies; see "Dependency versions" below. `.venv/bin/pip install -e '.[dev]'` still works and installs the newest versions `pyproject.toml`'s ranges allow (`make bootstrap RUN=1 NET=1 UNLOCKED=1` does the same, and is what happens when there is no lock file). `PYTHONPATH=src` (the Makefile exports it) and pytest's `pythonpath = ["src"]` make the `.pth` for `./src` optional.
 
 ## Make targets
 
 | target | does |
 | --- | --- |
 | `make help` | list targets |
-| `make bootstrap` | print the offline venv recipe (`RUN=1 SITE=...` to run it) |
+| `make bootstrap` | print the venv recipes (`RUN=1 SITE=...` runs the offline one; `RUN=1 NET=1` installs from `requirements-dev.lock` with hashes, or from `pyproject.toml`'s ranges with `UNLOCKED=1` or when there is no lock) |
+| `make lock` | resolve `requirements-dev.lock` and `requirements.lock` with uv. **Needs the network and uv 0.14.0** (`UV=/path/to/uv` if it is not on `PATH`); `UPGRADE=1` takes the newest versions the ranges allow, otherwise every version the lock already holds is kept |
+| `make lock-check` | offline: both lock files exist and agree with `pyproject.toml` (part of `make check`) |
 | `make test` | pytest |
-| `make lint` | ruff check + black --check |
+| `make lint` | ruff check + black --check (both always run; fails if either did) |
 | `make format` / `make format-file FILE=...` | black in place (prefer `format-file`) |
 | `make typecheck` | mypy (strict) over `src/imfeel` |
-| `make check` | lint + typecheck + test |
+| `make check` | lint + typecheck + lock-check + test, in that order; it stops at the first target that fails (`make -k check` runs every target anyway and reports each failure) |
 | `make demo` | `python -m imfeel.demo` |
 | `make shot` | screenshot the demo to `build/demo.png` (`SHOT=`, `ARGS=`) |
 | `make shots` | one screenshot per demo window into `build/shots/` |
@@ -64,13 +66,32 @@ No editable install is possible without a network, so the venv reuses another pr
 
 ## Tests
 
-`make check` runs ruff, black, mypy (strict) and pytest. The suite is headless: `tests/harness.py` drives Dear ImGui with no window and no backend (simulated mouse, keys and wheel across frames; its docstring records exactly what works), and the scroll, list and shortcut tests drive real input through it, including a real imscribe `TypesetView` inside a `scroll_area`. `tests/test_demo.py` runs every demo page and checks that what each declares was drawn and that every default the library exports is declared by a page. One test opens a real window under a private Xvfb and is skipped unless `IMFEEL_TEST_SCREENSHOT=1`.
+`make check` runs ruff, black, mypy (strict), the lock check and pytest; CI runs the same checks as separate steps, so one failure does not hide another (below). The suite is headless: `tests/harness.py` drives Dear ImGui with no window and no backend (simulated mouse, keys and wheel across frames; its docstring records exactly what works), and the scroll, list and shortcut tests drive real input through it, including a real imscribe `TypesetView` inside a `scroll_area`. `tests/test_demo.py` runs every demo page and checks that what each declares was drawn and that every default the library exports is declared by a page. One test opens a real window under a private Xvfb and is skipped unless `IMFEEL_TEST_SCREENSHOT=1`.
 
 `scripts/display/` holds one standalone script per behaviour that needs the real runner (`keys_pane.py`, `keys_nested.py`, `keys_demo.py` (every demo window, docked), `drag_edge.py`, `slider_keys.py`, `formula.py`, `find.py`); `make display-checks` runs them. They use the real window, docking and frame clock, with input injected through `io` as a backend would send it. **They are not a substitute for a person at a real display and pointer**, which nobody has used on the round-two work.
 
+## Dependency versions
+
+`pyproject.toml` declares ranges (`imgui-bundle==1.92.900`, `imscribe>=0.3.0`, the `dev` extra's minimums), and they stay ranges: someone running `pip install imfeel` from PyPI is not pinned. Only CI and development are. Two files at the root, written by `make lock` and committed, pin them:
+
+- `requirements-dev.lock`: the dependencies, the `dev` extra and the build backend (hatchling), every file with its hash. CI and `make bootstrap RUN=1 NET=1` install it with `pip install --require-hashes`.
+- `requirements.lock`: the dependencies only, resolved with the dev lock's versions as constraints, so it is a subset of it.
+
+The lock covers CPython 3.11 to 3.14 on Linux x86_64 (the `[tool.uv]` table in `pyproject.toml` says so and changes nothing for a PyPI install); `scripts/lock.py covers` says whether this machine is one of them. `scripts/lock.py` is pptmstr's, vendored and adapted (its header says from which commit and what changed). `make lock` is the only step that needs the network and uv, and it refuses any uv but the version `scripts/lock.py` names (`UV_VERSION`, 0.14.0; `pip install uv==0.14.0` into any venv and pass it as `make lock UV=...`). `make lock-check` is offline and is part of `make check`, so a `pyproject.toml` edit that the lock does not match fails the gate until `make lock` is run again. Without `UPGRADE=1`, `make lock` keeps every version the lock already holds that still satisfies the ranges.
+
+### What CI runs
+
+`.github/workflows/ci.yml` (push to `main`, pull requests) installs from `requirements-dev.lock` and then runs `pip check`, `make lint`, `make typecheck`, `make test` and `make lock-check` as five separate steps, each of which runs even when an earlier one failed (but not when the venv step failed or the run was cancelled); the job is red if any of them was, so one run names every failure. It is no longer `make check` in one step. A `dist` job builds the wheel and sdist with the tools from the same lock.
+
+`.github/workflows/newest.yml` is the weekly heads-up (Mondays 06:00 UTC, and by hand from the Actions tab): it installs **without** the lock (`pip install -e '.[dev]'`, the newest versions the ranges allow), prints `pip freeze`, and runs the same checks except `make lock-check`. It has no `push` or `pull_request` trigger, so it blocks no pull request, and it is not in branch protection. Its red or green is the whole signal.
+
+**When the weekly run goes red,** open a small pull request: run `make lock UPGRADE=1` (network and uv, so the operator runs it), fix what the newer versions broke, or, if one release is simply wrong, cap it in `pyproject.toml`'s range with a comment saying why, and commit the new lock files. That pull request's own CI run, on the new lock, is the proof. A red run caused by the index or a runner needs no pull request: run it again by hand.
+
+The workflows have not run on GitHub: they were written and their YAML read offline, and `tests/test_dist.py` holds their shape. The lock files are generated by `make lock` on a machine with the network and are committed afterwards; nothing here says they resolve and install on all four Pythons until the first CI run.
+
 ## Releasing
 
-`docs/RELEASING.md` is the route to PyPI (imscribe's, for a pure-Python wheel): `scripts/make_dist.py`, `.github/workflows/release.yml` (a pushed tag `v0.2.0`, the version in `pyproject.toml`, publishes by Trusted Publishing; a manual run with `testpypi` ticked goes to TestPyPI) and `.github/workflows/ci.yml`. Everything that publishes is the owner's; the workflows had not been run on GitHub when round two wrote this (0.1.0 is on PyPI since, relayed by the coordinator, not checked here). For 0.1.0 the wheel was built and installed into a fresh venv offline and carried the vendored font and its licence; no 0.2.0 wheel has been built by round three's builders (the final gate runs `make dist`). `README-pypi.md` is the page PyPI shows.
+`docs/RELEASING.md` is the route to PyPI (imscribe's, for a pure-Python wheel): `scripts/make_dist.py`, `.github/workflows/release.yml` (a pushed tag `v0.2.0`, the version in `pyproject.toml`, publishes by Trusted Publishing; a manual run with `testpypi` ticked goes to TestPyPI) and `.github/workflows/ci.yml` (with `newest.yml`, the weekly run; see "Dependency versions"). Everything that publishes is the owner's; the workflows had not been run on GitHub when round two wrote this (0.1.0 is on PyPI since, relayed by the coordinator, not checked here). For 0.1.0 the wheel was built and installed into a fresh venv offline and carried the vendored font and its licence; no 0.2.0 wheel has been built by round three's builders (the final gate runs `make dist`). `README-pypi.md` is the page PyPI shows.
 
 ## Licence
 

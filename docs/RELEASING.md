@@ -15,7 +15,8 @@ What exists in the tree:
 | `README-pypi.md` | the page PyPI shows (imscribe's split: `README.md` is the repository's, in neither file) |
 | `scripts/make_dist.py`, `make dist` | builds HEAD twice with `git archive` and `python -m build --no-isolation`, refuses two builds that differ and any member that is not expected, writes `dist/` with sha256 files and `BUILT-FROM` |
 | `.github/workflows/release.yml` | build job, `publish-pypi` (a pushed tag `v*` only), `publish-testpypi` (a manual run with `testpypi: true` only) |
-| `.github/workflows/ci.yml` | `make check` on push to `main` and on pull requests, CPython 3.11 to 3.14, and a `make dist` job |
+| `.github/workflows/ci.yml` | on push to `main` and on pull requests, CPython 3.11 to 3.14: installs `requirements-dev.lock` with hashes, then `pip check`, `make lint`, `make typecheck`, `make test` and `make lock-check` as separate steps that each run after another failed; and a `make dist` job built from the same lock |
+| `.github/workflows/newest.yml` | weekly (Mondays 06:00 UTC) and by hand: the same checks on the newest versions `pyproject.toml`'s ranges allow, no lock, no `lock-check`; blocks no pull request and is not in branch protection. When it is red: a small PR that runs `make lock UPGRADE=1` and fixes what broke (README, "Dependency versions") |
 | `tests/test_dist.py` | the version, the script against a stand-in builder, a real wheel where the builder is installed, and the shape of the workflows |
 
 ## Owner steps, in order
@@ -119,8 +120,8 @@ differ are refused too.
   elsewhere and reads the font from there (it needs `build` and `hatchling`, and skips without).
   This settles "wheel packaging of `assets/` untried" in `docs/FOR-COORDINATOR.md`.
 - **`ci.yml` gets imscribe and imtypeset as dependencies from PyPI, not from sibling checkouts.**
-  `pip install -e '.[dev]'` is what a user's install does, so CI tests that. The cost is the same as
-  imscribe's: an index without the pinned versions stops every job. A sibling checkout was not
+  *Round three wrote that CI ran `pip install -e '.[dev]'`, what a user's install does; since 2027-01-01 it installs the versions in `requirements-dev.lock` (the decision is in `docs/DECISIONS.md`), and only `newest.yml` installs without the lock.* The cost is the same as
+  imscribe's: an index without the locked versions stops every job. A sibling checkout was not
   chosen because imfeel's `pyproject.toml` already names a released imscribe floor (`>=0.2.0` when this was written; `>=0.3.0` since round three).
 - **CI runs CPython 3.11 to 3.14 but the classifiers name 3.11 only**: only 3.11 has run. Add a
   classifier when its leg is green.
