@@ -906,7 +906,7 @@ roles stay out of scope.
   a render process): **out of scope for imfeel's first cut** (note only).
   **Round two supersedes this for imfeel** (section 11.3): imfeel adopts those four numbers
   and reads `$...$` as an inline formula too, because the operator asked for formulas to
-  render (it reported that the LaTeX did not seem to be rendering). Mermaid stays code.
+  render (it asked for formulas to be typeset). Mermaid stays code.
 - Label helpers: `views.label(text, *, weight=Weight.BOLD, colour=None, size=None)`;
   `views.font(weight, size)` context pushes `imfont(weight)` at
   `pushed(px(LABEL) if size is None else size)`. "A native line has one font and

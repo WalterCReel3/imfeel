@@ -232,7 +232,8 @@ def combo_page(d: Demo) -> None:
     s = d.store(ComboState)
     d.heading("combo box colours, every state, every theme")
     d.convention(
-        "the operator said the combo's colour selection needed work and not what. The audit "
+        "the operator asked for the combo's selection colours to be reviewed, without naming a "
+        "fault. The audit "
         "(scripts/combo_audit.py, theme.combo_contrasts) measures every pair with imfeel's "
         "contrast_ratio, compositing translucent fills on the surface behind as Dear ImGui "
         "does, and found a selected item 1.12:1 against its popup in pptmstr light and 1.01:1 "
