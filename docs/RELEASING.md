@@ -67,6 +67,12 @@ The build job (and CI) install the wheel **from the index with its dependencies*
 wrote this did not check (no network). If it is not there, the install step fails and nothing is
 published; `pip index versions imscribe` says.
 
+The build job's first install step reads the index too: it installs every file `requirements-dev.lock`
+names (`imscribe` 0.4.0, `imtypeset`, `imgui-bundle` 1.92.900, `mypy`, `black`, `ruff`, `pytest`, and the
+rest) by exact version and sha256, so each must still be downloadable from PyPI or the release stops
+there, before building, and publishes nothing. A green CI run on the tagged commit (`ci.yml`'s `dist`
+job installs the same lock) shows they were.
+
 ## After publishing: how to verify
 
 In a fresh directory, in a fresh venv, on a machine that has a display library
