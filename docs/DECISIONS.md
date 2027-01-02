@@ -14,7 +14,7 @@ The venv's `bin/` has no `ruff`, `black` or `mypy` launchers (only the borrowed 
 
 ### Pins
 
-`imgui-bundle==1.92.900` is exact because pptmstr and imscribe pin the same version and a process holds one imgui_bundle: a different version in imfeel would be a different Dear ImGui under the same apps. `imscribe>=0.2.0` is a floor, as 0.2.0 is the first full release (imscribe's own `requires`). **Overturned in round three: the floor is `imscribe>=0.3.0`** (0.2.0's metadata admits a markdown-it-py it cannot run on); see "Round three: the imscribe floor" below. The sentence is left as the round-one record. Dev extras mirror imscribe's, minus its release tooling (`build`, `twine`). **Overturned before 0.2.0: the `dev` extra in `pyproject.toml` now lists `build>=1.2`, `hatchling>=1.27` and `twine>=6.0`** (`make dist` needs them), and the release build installs them from `requirements-dev.lock` (see "Release prep for 0.2.0" below). The sentence is left as the round-one record.
+`imgui-bundle==1.92.900` is exact because pptmstr and imscribe pin the same version and a process holds one imgui_bundle: a different version in imfeel would be a different Dear ImGui under the same apps. `imscribe>=0.2.0` is a floor, as 0.2.0 is the first full release (imscribe's own `requires`). **Overturned in round three: the floor is `imscribe>=0.3.0`** (0.2.0's metadata admits a markdown-it-py it cannot run on); see "Round three: the imscribe floor" below. The sentence is left as the round-one record. Dev extras mirror imscribe's, minus its release tooling (`build`, `twine`). **Overturned before 0.2.0: the `dev` extra in `pyproject.toml` lists `build>=1.2`, `hatchling>=1.27` and `twine>=6.0`** (`make dist` needs them; `git log -S` finds `twine` entering `pyproject.toml` in `c6e7829`, "Release packaging", 2026-11-30, on the branch merged as `3b54529`), and the release build installs them from `requirements-dev.lock` (see "Release prep for 0.2.0" below). The sentence is left as the round-one record.
 
 ### Tooling configured like imscribe's
 
@@ -438,7 +438,7 @@ The operator's decision `dq-ce7de7c06c1b`, 2027-01-01, asked of imscribe and imf
 
 ## Release prep for 0.2.0 (2027-01-02)
 
-Branch `chore/release-prep-0.2.0`, from `2fdea66` (GitHub `main` after the CI-lock merge). Four commits so far, each by a builder who reported it as *run* unless stated: `69adfef` (release tools), `e2b1790` (`list_view` ownership, `handle_keys` docstrings), `70461b7` (demo labels), `50d0b7b` (operator wording removed). This section is written from those accounts and from the code at the tip, and was not re-run by its author. The gate's results are in the gate's own record, not here. Not done in this session, by scope: adopting imscribe 0.5's `CopySource`, raising the imscribe floor, Python 3.12 to 3.14 and `make lock UPGRADE=1`.
+Branch `chore/release-prep-0.2.0`, from `2fdea66` (GitHub `main` after the CI-lock merge). Commits so far, each by a builder who reported it as *run* unless stated: `69adfef` (release tools), `e2b1790` (`list_view` ownership, `handle_keys` docstrings), `70461b7` (demo labels), `50d0b7b` (operator wording removed), `7cf2b75` (the remaining quotes in the demo and tests), `84c5c03` (`CopySource` listing), and the documentation commit. This section is written from those accounts and from the code at the tip, and was not re-run by its author. The gate's results are in the gate's own record, not here. Not done in this session, by scope: adopting imscribe 0.5's `CopySource`, raising the imscribe floor, Python 3.12 to 3.14 and `make lock UPGRADE=1`.
 
 ### The release build installs the dev lock (`69adfef`)
 
@@ -473,4 +473,13 @@ The operator decided (`dq-a045da80ac90`) that merged documents do not quote what
 
 - **Kept:** the design-variant label `variant D` (a label, not a sentence, so it stays, with its quote marks dropped where it stood alone); quotations of pptmstr's own source and documents, where "operator" means a pptmstr user (`docs/DEFAULTS.md`, `src/imfeel/extras.py`); agent-written labels and headings ("no worse than pptmstr", "Unmerged branch", "Open decisions for the operator"); test strings. **Reason:** the rule is about words the operator typed, and none of these are.
 - The coordinator's own question was rewritten plainly too, where it carried the operator's words.
-- Quotes in files another task owned (`src/imfeel/demo/values_page.py`, `tests/test_demo.py`, `tests/test_combo.py`) were handed to a follow-up task; its result is in the board record, not here.
+- Quotes in files another task owned (`src/imfeel/demo/values_page.py`, `tests/test_demo.py`, `tests/test_combo.py`) were handed to a follow-up task, which removed them in `7cf2b75`: the wheel and light-fill decisions are stated plainly there, with their decision ids (`dq-a6ee29d8595b`, `dq-e965b5a8f8d3`).
+
+### The demo lists `CopySource` as not adopted (`84c5c03`)
+
+With imscribe 0.5.x installed, two demo tests failed (the test that every public imscribe name is drawn by a page or listed with a reason, and the one that every library default is declared by a page): imscribe 0.5 exports `CopySource`, which no page shows. The lock pins imscribe 0.4.0, so CI did not see it. Before the change, on 0.5.1 in the shared venv, both failures named only `imscribe.CopySource`; they were not run at base `2fdea66` itself, so that they predate this session is read, not run.
+
+- **The fix.** `src/imfeel/demo/imscribe_docs.py` lists `CopySource` in `NOT_SHOWN` with a reason (imfeel 0.2.0 does not adopt it; its copy path stays on the view's own `copy_format`; a later release may), **only when the installed imscribe exports it**. **Reason:** the test asserts equality between imscribe's public names and what the pages declare plus `NOT_SHOWN`, so an unconditional entry would fail on 0.3.0 and 0.4.0, where the name does not exist. One `NOT_SHOWN` entry fixes both tests, because the test file adds `NOT_SHOWN` to its list of names that are not defaults; no test changed.
+- `CopySource` is not imported or used anywhere, the imscribe floor is unchanged (`>=0.3.0`), and no page's behaviour changed.
+- **Run:** `tests/test_demo.py` on imscribe 0.5.1: 149 passed, 1 skipped. The two listing tests on imscribe v0.3.0 and v0.4.0, taken from `git archive` of each tag and put first on `PYTHONPATH`: 2 passed each. ruff, black and mypy clean on the file.
+- **Not run:** the tests that draw pages on 0.3.0 and 0.4.0, a real floor venv, the full suite, any display run. Only the two listing tests are covered on the floor.
