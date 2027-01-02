@@ -47,9 +47,9 @@
 # BEFORE ANYTHING IS SENT the built wheel is installed on the runner from the index, with its
 # dependencies, and asked for itself: the import, the version, the font and its licence found
 # beside the module, and `python -m imfeel.demo --list`. That needs imgui-bundle 1.92.900 and an
-# imscribe of at least 0.2.0 to be ON PyPI (imscribe's own notes say 0.2.0 was published
-# 2026-10-14; NOT CHECKED here, there was no network): a tag pushed before they are fails here
-# and publishes nothing. The step before it, "The tools that build and check", asks the index for
+# imscribe of at least 0.3.0 (the floor in pyproject.toml, `imscribe>=0.3.0`) to be ON PyPI; NOT
+# CHECKED here, there was no network to see what PyPI holds: a tag pushed before they are fails
+# here and publishes nothing. The step before it, "The tools that build and check", asks the index for
 # more: every file requirements-dev.lock names (imscribe 0.4.0, imtypeset, imgui-bundle 1.92.900,
 # mypy, black, ruff, pytest, ...) is installed by exact version and sha256, so each must still be
 # downloadable from PyPI or the release stops there, before building, and publishes nothing; a
