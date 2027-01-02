@@ -421,6 +421,16 @@ def scroll_area(
     area when it is focused or hovered. If the host has switched navigation on itself, Dear ImGui's
     own arrow-key scrolling also applies; that is the host's choice.
 
+    **A view the body does not draw: `handle_keys`.** An imscribe view answers Ctrl+A and Ctrl+C
+    inside its own `draw()`, so a body that skips `view.draw()` on a frame (a hidden tab, a
+    collapsed header, a virtualised log's view out of sight) leaves those chords unanswered.
+    Call `view.handle_keys()` in its place, once per frame and never as well as `draw()` (a frame
+    that did both would copy twice), guarded so an older imscribe still works:
+    `handle = getattr(view, "handle_keys", None)` and `if handle is not None: handle()`.
+    `TypesetView.handle_keys` is in imscribe 0.4.0 and later (`TypesetDiffView`'s is in 0.3.0);
+    the floor is 0.3.0. imfeel does not call it for you: `scroll_area` cannot tell whether the
+    body drew the view.
+
     Everything pushed is popped before the block exits, however it exits. The block is run even
     when the child is clipped (`area.visible` False): skip the drawing, not the block.
     """
@@ -504,6 +514,16 @@ def scroll_window(
     for the always-shown vertical bar. For a margin, push `window_padding` around the `begin`
     (`scroll_area(padding=...)` does it for a child); a docked pane has no per-window hook for
     it, so the demo's panes put their content in the pane as it is.
+
+    **A view the body does not draw: `handle_keys`.** An imscribe view answers Ctrl+A and Ctrl+C
+    inside its own `draw()`, so a body that skips `view.draw()` on a frame (a hidden tab, a
+    collapsed header, a virtualised log's view out of sight) leaves those chords unanswered.
+    Call `view.handle_keys()` in its place, once per frame and never as well as `draw()` (a frame
+    that did both would copy twice), guarded so an older imscribe still works:
+    `handle = getattr(view, "handle_keys", None)` and `if handle is not None: handle()`.
+    `TypesetView.handle_keys` is in imscribe 0.4.0 and later (`TypesetDiffView`'s is in 0.3.0);
+    the floor is 0.3.0. imfeel does not call it for you: `scroll_window` cannot tell whether the
+    body drew the view.
 
     A window that is collapsed or clipped (`skip_items`) is left alone. Nested `scroll_area`s
     and imscribe views: a `scroll_area` under the pointer that can scroll keeps the keys; one
