@@ -112,7 +112,7 @@ differ are refused too.
 
 The build job installs `requirements-dev.lock` with `pip install --require-hashes`, on Python 3.11, before it builds: the same pinned, hash-checked `build`, `hatchling` and `twine` (and their dependencies) that development and CI use. No version is resolved on the day of the tag, and there is no separate lock for the release. The lock is the whole dev lock, not a subset, for the reason given at the head of `ci.yml`. The fresh venv of the install test is separate: it installs the wheel from the index and does not read the lock.
 
-To refresh the tools, refresh the lock in a pull request: `make lock` (re-resolves within the ranges of `pyproject.toml`, needs `uv` and an index), or `make lock UPGRADE=1` (newest versions the ranges allow). `make lock-check` says whether the lock agrees with `pyproject.toml` and runs in CI. Tag only from a commit whose lock is the one CI was green on.
+To move the tools, change the lock in a pull request. `make lock` brings the lock in line with an edit to `pyproject.toml` and keeps every version the lock already holds that still satisfies it, so it moves a tool only when you first raise that tool's minimum in the `dev` extra of `pyproject.toml` (then only what no longer satisfies moves). `make lock UPGRADE=1` moves every package to the newest version the ranges allow, not only the tools. Both need the network and the uv version `scripts/lock.py` names (`UV_VERSION`, 0.14.0 at the time of writing; README, "Make targets" says which). `make lock-check` says whether the lock agrees with `pyproject.toml` and runs in CI. Tag only from a commit whose lock is the one CI was green on.
 
 ## Decisions made while writing this
 

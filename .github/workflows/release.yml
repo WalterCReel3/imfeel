@@ -39,7 +39,9 @@
 # dependencies are not listed with hashes too); the cost is imgui-bundle's wheel downloaded for a
 # job that does not import it. The lock's markers (CPython below 3.15, Linux, x86_64) cover
 # ubuntu-24.04 and 3.11. It needs the checkout before it, which the first step is. `make lock`
-# refreshes the lock, `make lock-check` (a step of ci.yml) says when it has gone stale beside
+# brings the lock in line with pyproject.toml and keeps every version the lock holds that still
+# satisfies it (raise a tool's minimum in the dev extra to move it, or `make lock UPGRADE=1` to
+# move every package); `make lock-check` (a step of ci.yml) says when the lock has gone stale beside
 # pyproject.toml; the install test below uses its own fresh venv and does not read the lock.
 #
 # BEFORE ANYTHING IS SENT the built wheel is installed on the runner from the index, with its
