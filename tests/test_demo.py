@@ -668,7 +668,7 @@ def test_the_formula_table_tells_a_refused_formula_from_a_typeset_one(
 
 
 def test_no_page_calls_a_settled_decision_open() -> None:
-    """The wheel default was answered ("Keep it as built.", dq-a6ee29d8595b)."""
+    """The wheel default was decided (keep as built, dq-a6ee29d8595b)."""
     text = (ROOT / "src" / "imfeel" / "demo" / "values_page.py").read_text()
     assert "Open decision for the operator" not in text
-    assert "dq-a6ee29d8595b" in text and "Keep it as built." in text
+    assert "dq-a6ee29d8595b" in text and "keep it as built" in text

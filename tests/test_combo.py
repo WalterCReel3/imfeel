@@ -93,7 +93,7 @@ def test_a_selection_that_reads_is_left_exactly_as_it_is(p: Palette) -> None:
 
 
 def test_pptmstr_lights_selected_fill_is_the_lighter_bluer_one_the_operator_chose() -> None:
-    # dq-e965b5a8f8d3: "Let's go with the lighter fill" (not A5B1C3, 1.85:1 on the popup).
+    # dq-e965b5a8f8d3: the lighter fill was chosen (not A5B1C3, 1.85:1 on the popup).
     p = PPTMSTR_LIGHT
     got = header_colours(p).selected
     assert pal.hex_of(got) == "C1D8EF"
