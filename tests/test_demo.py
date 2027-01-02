@@ -607,6 +607,44 @@ def test_the_markdown_page_names_every_block_kind_the_document_holds(
         assert f"{formula}  typeset" in text
 
 
+@pytest.mark.parametrize(("key", "attr"), [("stream", "view"), ("diff", "fenced")])
+def test_the_copy_as_markdown_box_sets_the_views_copy_format(
+    sim: Sim, app: AppState, key: str, attr: str
+) -> None:
+    _frame_page(sim, app, key, 3)
+    state = app.pages[key]
+    assert getattr(state, attr).copy_format == "text"
+    state.copy_markdown = True
+    _frame_page(sim, app, key, 2)
+    assert getattr(state, attr).copy_format == "markdown"
+    assert "copy_format: markdown" in app.labels[key]
+    state.copy_markdown = False
+    _frame_page(sim, app, key, 2)
+    assert getattr(state, attr).copy_format == "text"
+    assert "copy_format: text" in app.labels[key]
+
+
+@pytest.mark.parametrize("key", ["stream", "diff"])
+def test_the_copy_as_markdown_box_is_off_without_set_copy_format(
+    sim: Sim, app: AppState, key: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """imscribe 0.3.0 (the floor) has no `set_copy_format`: the page still draws, the box is off."""
+    from imscribe import TypesetView
+
+    monkeypatch.delattr(TypesetView, "set_copy_format")
+    _frame_page(sim, app, key, 3)
+    app.pages[key].copy_markdown = True
+    _frame_page(sim, app, key, 2)
+    assert app.pages[key].copy_markdown is False
+    assert any(t.startswith("copy_format needs imscribe 0.4.0") for t in app.labels[key])
+
+
+def test_the_markdown_page_says_its_view_was_given_blocks(sim: Sim, app: AppState) -> None:
+    _frame_page(sim, app, "markdown", 3)
+    line = next(t for t in app.labels["markdown"] if t.startswith("This view was given blocks"))
+    assert "no source to copy from" in line and "stream and fenced-diff" in line
+
+
 def test_the_formula_table_tells_a_refused_formula_from_a_typeset_one(
     sim: Sim, app: AppState
 ) -> None:

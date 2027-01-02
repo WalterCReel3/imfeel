@@ -173,6 +173,11 @@ def markdown_page(d: Demo) -> None:
         f"mermaid: no imscribe or imtypeset renderer, so the fence is code "
         f"(replaced characters in the view: {view.replaced_characters})"
     )
+    d.line(
+        "This view was given blocks (fonts.read_markdown's MarkdownDocument), not the markdown "
+        "text, so it has no source to copy from: its copy stays text, and the copy-as-Markdown "
+        "box is on the stream and fenced-diff pages, whose views keep their source."
+    )
     selection_and_copy(d, view, "blocks")
     justify_and_ragged(d, s)
     palettes_per_theme(d, s)
@@ -291,6 +296,28 @@ def selection_and_copy(d: Demo, view: Any, name: str) -> None:
     )
 
 
+def copy_as_markdown(d: Demo, view: Any, name: str, on: bool) -> bool:
+    """
+    A checkbox that sets `view.copy_format` to "markdown" (Ctrl+C and the copy button then write
+    `selected_markdown`) or "text". Returns the box's state.
+
+    `set_copy_format` is imscribe 0.4.0's: on 0.3.0 (the floor) the box is drawn disabled, with
+    a label saying so, and the view keeps copying text. Only a view that has its Markdown source
+    (a stream, or a view given a markdown string) is offered this: see `markdown_page`.
+    """
+    setter = getattr(view, "set_copy_format", None)
+    if setter is None:
+        imgui.begin_disabled()
+    _, on = imgui.checkbox(f"copy as Markdown##{name}", on)
+    if setter is None:
+        imgui.end_disabled()
+        d.line("copy_format needs imscribe 0.4.0 or later: this view copies text.")
+        return False
+    setter("markdown" if on else "text")
+    d.line(f"copy_format: {view.copy_format}")
+    return on
+
+
 def justify_and_ragged(d: Demo, s: MarkdownState) -> None:
     from imscribe import Align, Spacing
 
@@ -377,6 +404,7 @@ class StreamState:
     follow: bool = True
     key: Any = None
     fed: int = 0
+    copy_markdown: bool = False
 
 
 def stream_page(d: Demo) -> None:
@@ -425,6 +453,7 @@ def stream_page(d: Demo) -> None:
         f"area following: {area.following}  scrolled_by: {area.scrolled_by}  "
         f"scroll {area.scroll_y:.0f} / {area.scroll_max_y:.0f}"
     )
+    s.copy_markdown = copy_as_markdown(d, s.view, "stream", s.copy_markdown)
     selection_and_copy(d, s.view, "stream")
 
 
@@ -473,6 +502,7 @@ class DiffState:
     key: Any = None
     side_by_side: bool = False
     hunk: str = "-"
+    copy_markdown: bool = False
 
 
 def diff_page(d: Demo) -> None:
@@ -566,6 +596,7 @@ def diff_page(d: Demo) -> None:
     imgui.begin_child("##fenced", imgui.ImVec2(0.0, em(13.0)), imgui.ChildFlags_.borders)
     s.fenced.draw(palette=palette)
     imgui.end_child()
+    s.copy_markdown = copy_as_markdown(d, s.fenced, "fenced", s.copy_markdown)
     hosts = s.fenced.hosts
     d.line(f"hosts held by the view: {len(hosts)}  drawn last frame: {s.fenced.hosts_drawn}")
 
