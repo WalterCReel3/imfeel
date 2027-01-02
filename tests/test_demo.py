@@ -611,6 +611,10 @@ def test_the_markdown_page_names_every_block_kind_the_document_holds(
 def test_the_copy_as_markdown_box_sets_the_views_copy_format(
     sim: Sim, app: AppState, key: str, attr: str
 ) -> None:
+    from imscribe import TypesetView
+
+    if not hasattr(TypesetView, "set_copy_format"):
+        pytest.skip("imscribe 0.3.0 has no copy_format (0.4.0 added it)")
     _frame_page(sim, app, key, 3)
     state = app.pages[key]
     assert getattr(state, attr).copy_format == "text"
@@ -631,7 +635,7 @@ def test_the_copy_as_markdown_box_is_off_without_set_copy_format(
     """imscribe 0.3.0 (the floor) has no `set_copy_format`: the page still draws, the box is off."""
     from imscribe import TypesetView
 
-    monkeypatch.delattr(TypesetView, "set_copy_format")
+    monkeypatch.delattr(TypesetView, "set_copy_format", raising=False)
     _frame_page(sim, app, key, 3)
     app.pages[key].copy_markdown = True
     _frame_page(sim, app, key, 2)
@@ -671,4 +675,4 @@ def test_no_page_calls_a_settled_decision_open() -> None:
     """The wheel default was decided (keep as built, dq-a6ee29d8595b)."""
     text = (ROOT / "src" / "imfeel" / "demo" / "values_page.py").read_text()
     assert "Open decision for the operator" not in text
-    assert "dq-a6ee29d8595b" in text and "keep it as built" in text
+    assert "dq-a6ee29d8595b" in text and "keep as built" in text

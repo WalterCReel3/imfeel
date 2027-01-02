@@ -67,8 +67,8 @@ def values_page(d: Demo) -> None:
     d.line(
         "The mouse wheel does not step a control by default (wheel=False): over a slider in a "
         "scrolling pane the wheel is how the pane scrolls. With wheel=True a hovered control "
-        "steps by wheel (Shift COARSE, Ctrl FINE) and the pane scrolls too. Decided by the "
-        "operator (decision dq-a6ee29d8595b): keep it as built."
+        "steps by wheel (Shift COARSE, Ctrl FINE) and the pane scrolls too. "
+        "(decision dq-a6ee29d8595b: keep as built)"
     )
     wheel = s.wheel
     imgui.set_next_item_width(em(14.0))
