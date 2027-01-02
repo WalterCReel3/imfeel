@@ -459,7 +459,7 @@ Source: there is no pptmstr `button` function; it is `imgui.button` under
 
 Source: `ui/widgets.py:small_button`, `_on_the_line`, `small_button_width`,
 `small_button_line`. "The pane-row button: a copy, 'N earlier lines', a filter
-chip, a card's action." (49 call sites). The operator's **"variant D"**
+chip, a card's action." (49 call sites). The operator's variant D
 (`planning/2026-10-15-ui-style-probe.md`, per the source comment; file not read).
 
 | property | value | em | source |
@@ -906,7 +906,7 @@ roles stay out of scope.
   a render process): **out of scope for imfeel's first cut** (note only).
   **Round two supersedes this for imfeel** (section 11.3): imfeel adopts those four numbers
   and reads `$...$` as an inline formula too, because the operator asked for formulas to
-  render ("the LaTeX doesn't seem to be rendering"). Mermaid stays code.
+  render (it reported that the LaTeX did not seem to be rendering). Mermaid stays code.
 - Label helpers: `views.label(text, *, weight=Weight.BOLD, colour=None, size=None)`;
   `views.font(weight, size)` context pushes `imfont(weight)` at
   `pushed(px(LABEL) if size is None else size)`. "A native line has one font and
@@ -1119,7 +1119,7 @@ the wheel limit is stated from Dear ImGui's frame order, only the headless wheel
 
 ### 11.5 Combo colours: the audit and what changed (imfeel's, compared with pptmstr's)
 
-The operator said the combo's colour selection "might need some work" and not what. The audit measures every
+The operator asked for the combo's colour selection to be looked at, without saying what was wrong. The audit measures every
 pair with `palette.contrast_ratio` from what `apply_style` sets (`theme.combo_contrasts(palette)`, which
 composites a translucent fill on the surface behind as Dear ImGui draws it); `scripts/combo_audit.py` prints
 this table and exits non-zero on a pair under its floor. pptmstr's combos (settings dialog `begin_combo` +
@@ -1192,7 +1192,7 @@ Audit (floor, then each theme; `-` is reported only):
 | a `list_view` selected row on its pane (same fill, same bar) | 1.38 | 1.46 | 2.80 | 1.43 | 2.13 |
 | a hovered `list_view` row on its pane | 1.81 | 1.51 | 1.83 | 1.95 | 1.57 |
 
-**pptmstr light's selected fill, `C1D8EF`** (`dq-e965b5a8f8d3`: "Let's go with the lighter fill"): 1.25:1 on a popup
+**pptmstr light's selected fill, `C1D8EF`** (`dq-e965b5a8f8d3`: take the lighter fill): 1.25:1 on a popup
 (`EBEDF2`) and 1.46:1 on a pane (`FFFFFF`), text on it 10.7:1, the focus bar on it 4.9:1 (the audit rows above);
 it is lighter than the hover (1.47 / 1.51 on the same grounds), so hover is the stronger state as in the dark
 theme. **Not floored for a light theme: selected against hovered is 1.03 to 1.18, not `APART_FLOOR` 1.25.**

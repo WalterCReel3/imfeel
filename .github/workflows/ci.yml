@@ -4,9 +4,10 @@
 # Modelled on imscribe's .github/workflows/ci.yml (read 2026-11-30), much smaller: imfeel has
 # no native library of its own and no sidecar.
 #
-# WHAT CHANGED (2027-01-01), AND WHY. The operator's decision (dq-ce7de7c06c1b, "All three, both
-# repos") came from imscribe's CI going red three times with no fault in the PR: a new pytest, a
-# new mypy and a new markdown-it-py, because only minimum versions were declared, CI installed the
+# WHAT CHANGED (2027-01-01), AND WHY. The operator's decision (dq-ce7de7c06c1b: lock the
+# dependency versions, run every check even after a failure, add a weekly newest-versions run,
+# in both imscribe and imfeel) came from imscribe's CI going red three times with no fault in
+# the PR: a new pytest, a new mypy and a new markdown-it-py, because only minimum versions were declared, CI installed the
 # newest of everything, and a session tested offline with whatever was on the machine. It also came
 # from `make check` stopping at the first red target, so a typecheck failure hid the test failures
 # behind it. For this file that is two changes:
