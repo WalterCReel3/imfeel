@@ -14,7 +14,7 @@ What exists in the tree:
 | `pyproject.toml` | version `0.2.0` (round two wrote `0.1.0`), `readme = "README-pypi.md"`, MIT with `license-files`, `imgui-bundle==1.92.900`, `imscribe>=0.3.0` (round two wrote `>=0.2.0`), the hatch wheel and sdist lists |
 | `README-pypi.md` | the page PyPI shows (imscribe's split: `README.md` is the repository's, in neither file) |
 | `scripts/make_dist.py`, `make dist` | builds HEAD twice with `git archive` and `python -m build --no-isolation`, refuses two builds that differ and any member that is not expected, writes `dist/` with sha256 files and `BUILT-FROM` |
-| `.github/workflows/release.yml` | build job, `publish-pypi` (a pushed tag `v*` only), `publish-testpypi` (a manual run with `testpypi: true` only) |
+| `.github/workflows/release.yml` | build job (its `build`, `hatchling` and `twine` are installed from `requirements-dev.lock` with `--require-hashes`, as in ci.yml's `dist` job), `publish-pypi` (a pushed tag `v*` only), `publish-testpypi` (a manual run with `testpypi: true` only) |
 | `.github/workflows/ci.yml` | on push to `main` and on pull requests, CPython 3.11 to 3.14: installs `requirements-dev.lock` with hashes, then `pip check`, `make lint`, `make typecheck`, `make test` and `make lock-check` as separate steps that each run after another failed; and a `make dist` job built from the same lock |
 | `.github/workflows/newest.yml` | weekly (Mondays 06:00 UTC) and by hand: the same checks on the newest versions `pyproject.toml`'s ranges allow, no lock, no `lock-check`; blocks no pull request and is not in branch protection. When it is red: a small PR that runs `make lock UPGRADE=1` and fixes what broke (README, "Dependency versions") |
 | `tests/test_dist.py` | the version, the script against a stand-in builder, a real wheel where the builder is installed, and the shape of the workflows |
@@ -107,6 +107,12 @@ It needs `build`, `hatchling` and `twine` in `.venv` (the `dev` extra; offline, 
 from a machine with an index). A wheel and an sdist whose members are not what `pyproject.toml`
 describes are refused with exit 3, and `dist/` is not touched; two builds of one commit that
 differ are refused too.
+
+## What the release installs, and how to refresh it
+
+The build job installs `requirements-dev.lock` with `pip install --require-hashes`, on Python 3.11, before it builds: the same pinned, hash-checked `build`, `hatchling` and `twine` (and their dependencies) that development and CI use. No version is resolved on the day of the tag, and there is no separate lock for the release. The lock is the whole dev lock, not a subset, for the reason given at the head of `ci.yml`. The fresh venv of the install test is separate: it installs the wheel from the index and does not read the lock.
+
+To refresh the tools, refresh the lock in a pull request: `make lock` (re-resolves within the ranges of `pyproject.toml`, needs `uv` and an index), or `make lock UPGRADE=1` (newest versions the ranges allow). `make lock-check` says whether the lock agrees with `pyproject.toml` and runs in CI. Tag only from a commit whose lock is the one CI was green on.
 
 ## Decisions made while writing this
 

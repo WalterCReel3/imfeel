@@ -682,6 +682,12 @@ def test_release_publishes_to_pypi_for_a_pushed_tag_and_to_testpypi_for_a_run_by
     assert 'test "v$version" = "$RELEASE_TAG"' in build
     assert "scripts/make_dist.py --out dist --rev HEAD" in build
     assert "twine check --strict" in build
+    # Its tools come from the lock with hashes (as ci.yml's dist job does), after the checkout
+    # that puts the lock on the runner, and are not resolved from ranges on the day of the tag.
+    assert "pip install --require-hashes -r requirements-dev.lock" in build
+    assert "build>=" not in build and "hatchling>=" not in build and "twine>=" not in build
+    assert build.index("actions/checkout@") < build.index("requirements-dev.lock")
+    assert build.index("requirements-dev.lock") < build.index("scripts/make_dist.py")
     assert "python -P -m imfeel.demo --list" in build.replace("bin/python", "python")
     assert "OFL.txt" in build and "BOLD_FILE" in build
     # No token is stored anywhere.
