@@ -9,6 +9,8 @@ either drawn or listed with why not, and the allowlist cannot go stale.
 
 from __future__ import annotations
 
+import imscribe
+
 BLOCKS = r"""# Every block imscribe sets
 
 A paragraph of running prose with **bold**, *italic*, ***both***, ~~strike~~ (if the reader sets
@@ -258,4 +260,15 @@ _group(
     "formula_spans",
     "FormulaSpan",
     "MathRefused",
+)
+
+# Names a newer imscribe adds to `__all__` than the floor (0.3.0) has: each is listed only when the
+# installed imscribe exports it, so the listing stays equal to `imscribe.__all__` on every version.
+_NOT_ADOPTED_YET = (
+    "imfeel 0.2.0 does not adopt this: its copy path stays on the view's own copy_format "
+    "(shown on the stream and fenced-diff pages); a later release may use it"
+)
+_group(
+    _NOT_ADOPTED_YET,
+    *(name for name in ("CopySource",) if name in imscribe.__all__),
 )

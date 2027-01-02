@@ -52,7 +52,7 @@ BUTTON_WIDTH_SECONDARY_EMS = 5.625
 """A form's "cancel" / "close": 90 px at a 16 px font."""
 
 SMALL_BUTTON_PADDING_EMS = (0.5, 0.25)
-"""`small_button`'s frame padding, (8, 4) px at 16: the operator's "variant D"."""
+"""`small_button`'s frame padding, (8, 4) px at 16: the operator's variant D."""
 
 SMALL_BUTTON_ROUNDING_EMS = 0.3125
 """`small_button`'s frame rounding, 5 px at 16 (the same as a button's)."""

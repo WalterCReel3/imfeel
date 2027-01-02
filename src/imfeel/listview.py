@@ -81,6 +81,25 @@ DEFAULTS: Mapping[str, float | int] = MappingProxyType(
 _NO_ITEM = -1  # Dear ImGui's "no item" for selection user data
 
 
+def _take_turn() -> None:
+    """
+    Take a turn on imscribe's selection ownership, if this imscribe has one. Else nothing.
+
+    `imscribe.ui.ownership.SELECTION_OWNERSHIP.take()` is in every imscribe the floor admits
+    (read in the sources of v0.3.0, v0.4.0 and v0.5.1), so on a supported install this always
+    takes a turn. The guard is for an install outside the floor, or without imscribe at all
+    (imscribe is imported nowhere else at import time): there it is a no-op. Imported here,
+    not at the top, so that `imfeel.listview` imports where imscribe cannot.
+    """
+    try:
+        from imscribe.ui.ownership import SELECTION_OWNERSHIP
+    except ImportError:
+        return
+    take = getattr(SELECTION_OWNERSHIP, "take", None)
+    if callable(take):
+        take()
+
+
 # -- the selection model -----------------------------------------------------------------------
 
 
@@ -455,6 +474,20 @@ def list_view(
     A selection you changed yourself since the last frame is not renumbered (see `Selection`).
     Without `ids`, rows are indices, as before.
 
+    **Selection ownership.** imscribe's views answer Ctrl+C and Ctrl+A only while their own
+    selection is the current one in the process (`imscribe.ui.ownership.SELECTION_OWNERSHIP`, a
+    counter that a view takes a turn on when the user selects in it). So that an older text
+    selection (a `TypesetView`'s, say) stops answering once the user selects list rows,
+    `list_view` takes a turn on that counter on a frame where the *user* acted on the list and
+    rows are selected: a click, Ctrl+click, Shift+click, box-select or Ctrl+A (each a selection
+    request from Dear ImGui), or a row key that moved the selection. Not on a frame without such an
+    action, so a list that is merely drawn does not take the turn from a text selection made after
+    it; not when the action leaves nothing selected (Escape, a click on empty space); and not for
+    a change made in code (`selection.set_only(3)`) or by rows leaving an `ids` list. It copies
+    nothing itself and does not use imscribe's `CopySource`; it only stops two selections both
+    looking live. The call is to `imscribe.ui.ownership`, which every imscribe from 0.3.0 has; where
+    that module or its `take` is missing (no imscribe, or one below the floor) it is a no-op.
+
     Never turns keyboard navigation on. Selection requests are Dear ImGui's, applied to
     `selection`; the keys are imfeel's and move the same set.
     """
@@ -493,6 +526,7 @@ def list_view(
 
         want_row: int | None = None
         activate: int | None = None
+        acted = False  # the user did something to the selection this frame
         sync_anchor = selection._resync  # the rows moved under Dear ImGui's own range source
         # A popup open above the list (a combo's list, a context menu, a modal) owns the keys,
         # wherever the pointer is: `wheels_here()` is true over a popup opened from a row, so it
@@ -509,6 +543,7 @@ def list_view(
                 want_row = row_to
                 sync_anchor = True
                 changed = True
+                acted = True
             elif on_activate is not None and cursor is not None and cursor in selection:
                 if any(shortcut(key, scope=Scope.WINDOW, hovered=here) for key in _ENTER):
                     activate = cursor
@@ -520,6 +555,7 @@ def list_view(
             flags |= int(imgui.MultiSelectFlags_.single_select.value)
         ms_io = imgui.begin_multi_select(flags, len(selection), count)
         changed = selection.apply_requests(ms_io) or changed
+        acted = acted or bool(ms_io.requests)
         range_src = int(ms_io.range_src_item)
         if sync_anchor:
             # The keys (or an insert or delete above) moved the anchor; Dear ImGui's own range
@@ -575,6 +611,8 @@ def list_view(
 
         ms_io = imgui.end_multi_select()
         changed = selection.apply_requests(ms_io) or changed
+        if (acted or bool(ms_io.requests)) and selection:
+            _take_turn()
 
         waiting = storage.get_int(pending, _NO_ITEM)
         if waiting != _NO_ITEM and not imgui.is_mouse_down(imgui.MouseButton_.left):

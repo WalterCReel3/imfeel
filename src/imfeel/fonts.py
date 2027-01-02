@@ -434,9 +434,9 @@ def imscribe_theme(config: RenderingConfig = DEFAULT_RENDERING) -> Any:
 FORMULA_SCALE = 2.0
 """
 How many times its text's size a display formula is set at when nothing stops it
-(pptmstr `ui/typeset/views.py:FORMULA_SCALE`: "formulas set at the body's size are
-undersized for how legible math glyphs are on screen", the operator's finding of
-2026-10-22).
+(pptmstr `ui/typeset/views.py:FORMULA_SCALE`: formulas set at the body's size read as
+undersized next to how legible math glyphs are on screen, a finding the operator
+reported on 2026-10-22).
 """
 
 FORMULA_LINES = 5.0

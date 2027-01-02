@@ -31,12 +31,29 @@
 # nothing else. It is called directly and not through `make`, which wants ./.venv; the script
 # needs `build` and `hatchling` and nothing of imfeel.
 #
+# THE TOOLS (build, hatchling, twine and what they depend on) are the versions requirements-dev.lock
+# pins, each file checked against its hash: the step is the one ci.yml's `dist` job runs, on the same
+# Python 3.11, so the release is built by the tools CI built it with and not by whatever a range
+# resolves to on the day of the tag. The whole dev lock is installed and not a subset of it, for
+# the reason ci.yml's header gives (`pip install --require-hashes` refuses a requirement whose own
+# dependencies are not listed with hashes too); the cost is imgui-bundle's wheel downloaded for a
+# job that does not import it. The lock's markers (CPython below 3.15, Linux, x86_64) cover
+# ubuntu-24.04 and 3.11. It needs the checkout before it, which the first step is. `make lock`
+# brings the lock in line with pyproject.toml and keeps every version the lock holds that still
+# satisfies it (raise a tool's minimum in the dev extra to move it, or `make lock UPGRADE=1` to
+# move every package); `make lock-check` (a step of ci.yml) says when the lock has gone stale beside
+# pyproject.toml; the install test below uses its own fresh venv and does not read the lock.
+#
 # BEFORE ANYTHING IS SENT the built wheel is installed on the runner from the index, with its
 # dependencies, and asked for itself: the import, the version, the font and its licence found
 # beside the module, and `python -m imfeel.demo --list`. That needs imgui-bundle 1.92.900 and an
-# imscribe of at least 0.2.0 to be ON PyPI (imscribe's own notes say 0.2.0 was published
-# 2026-10-14; NOT CHECKED here, there was no network): a tag pushed before they are fails here
-# and publishes nothing.
+# imscribe of at least 0.3.0 (the floor in pyproject.toml, `imscribe>=0.3.0`) to be ON PyPI; NOT
+# CHECKED here, there was no network to see what PyPI holds: a tag pushed before they are fails
+# here and publishes nothing. The step before it, "The tools that build and check", asks the index for
+# more: every file requirements-dev.lock names (imscribe 0.4.0, imtypeset, imgui-bundle 1.92.900,
+# mypy, black, ruff, pytest, ...) is installed by exact version and sha256, so each must still be
+# downloadable from PyPI or the release stops there, before building, and publishes nothing; a
+# green ci.yml run on the tagged commit (its `dist` job installs the same lock) shows they were.
 #
 # THE TWO FILES AND NOTHING ELSE are uploaded. `dist/` also holds `<file>.sha256` and
 # `BUILT-FROM`, which an upload of `dist/*` would stop on ("Unknown distribution format"), so
@@ -111,7 +128,7 @@ jobs:
           test "v$version" = "$RELEASE_TAG"
 
       - name: "The tools that build and check"
-        run: python -m pip install "build>=1.2" "hatchling>=1.27" "twine>=6.0"
+        run: python -m pip install --require-hashes -r requirements-dev.lock
 
       - name: "Build the commit twice and compare (what make dist runs)"
         run: python -P scripts/make_dist.py --out dist --rev HEAD

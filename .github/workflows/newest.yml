@@ -6,7 +6,8 @@
 # price is that nobody hears about a new release until the lock is refreshed. imscribe's CI went
 # red three times in a month from exactly that (a new pytest, mypy and markdown-it-py); this run
 # moves the news to a Monday morning, and away from the next pull request. The operator's decision
-# was dq-ce7de7c06c1b, "All three, both repos".
+# was dq-ce7de7c06c1b (the lock, a run of every check after a failure, and this weekly run,
+# in both imscribe and imfeel).
 #
 # IT BLOCKS NO PULL REQUEST. It has a `schedule` and a `workflow_dispatch` trigger and no `push` or
 # `pull_request`, so it never runs for a PR and is never a check on one. It is NOT in branch
